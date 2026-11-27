@@ -10,7 +10,7 @@ const DEFAULT_HASH = 'a8badc16b480c4e99f83ff4e18398785ce883f4f556725c0dd7d40730a
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const adminHash = (u, p) => sha('ojt-admin:' + String(u).trim().toLowerCase() + ':' + p);
 const ENV_HASH = process.env.ADMIN_PASSWORD ? adminHash(process.env.ADMIN_USER || 'BEBEBOYS', process.env.ADMIN_PASSWORD) : '';
-const CFG = { auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, required:540, daily:8, floor:'06:00', cap:'', lunch:60, workDays:[0,5,6], wdv:2, oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:'' };
+const CFG = { auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, required:540, daily:8, floor:'06:00', cap:'', lunch:60, workDays:[1,2,3,4], wdv:3, oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:'' };
 const FIELDS = ['in', 'lo', 'li', 'out'];
 const LABEL = { in:'Time in', lo:'Lunch out', li:'Lunch in', out:'Time out' };
 
@@ -52,7 +52,7 @@ async function pgStore() {
 /* ---------- state ---------- */
 let store, STATE; // STATE = { rev, adminHash, db:{ v, cfg, students } }
 const clone = o => JSON.parse(JSON.stringify(o));
-function norm(s) { s = s || {}; const had = s.cfg && s.cfg.wdv; s.cfg = Object.assign({}, CFG, s.cfg || {}); delete s.cfg.admin; if (!had) { s.cfg.wdv = 2; if (JSON.stringify(s.cfg.workDays) === '[1,2,3,4,5]') s.cfg.workDays = [0,5,6]; } s.students = s.students || {}; s.v = 2; return s; }
+function norm(s) { s = s || {}; const had = s.cfg && s.cfg.wdv >= 3; s.cfg = Object.assign({}, CFG, s.cfg || {}); delete s.cfg.admin; if (!had) { s.cfg.wdv = 3; const w = JSON.stringify(s.cfg.workDays); if (w === '[1,2,3,4,5]' || w === '[0,5,6]') s.cfg.workDays = [1,2,3,4]; } s.students = s.students || {}; s.v = 2; return s; }
 let writing = Promise.resolve();
 const persist = () => (writing = writing.then(() => store.setDb(STATE)).catch(e => console.error('persist failed', e)));
 
