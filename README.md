@@ -46,3 +46,8 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 - Faces are biometric data. Get each student's consent (Data Privacy Act, RA 10173) and delete them when the OJT ends.
 - Face recognition can be fooled by a photo of a person. Turn on *Require a blink* in Settings to make that harder.
 - Backups: Settings → Backup downloads everything except punch photos.
+
+## Kiosk lock and install as an app
+
+- **Install:** open the site on the office tablet in Chrome and use Install app / Add to Home Screen. It opens full screen like a normal app.
+- **Lock to the office tablet:** log in as admin, open Settings, Kiosk devices, tap Register this device on the tablet, then turn on "Only registered devices can punch". Any other phone or computer sees a locked camera and the server refuses its punches.

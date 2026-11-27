@@ -114,22 +114,25 @@ function auth(req) {
   s.seen = Date.now(); return t;
 }
 const eq = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+/* registered kiosk devices: a secret key lives on the device, only its hash is stored */
+const devOk = req => { const k = String(req.headers['x-device-key'] || ''); if (!k) return false; const h = sha(k); return (STATE.devices || []).some(d => eq(d.hash, h)); };
 const curHash = () => ENV_HASH || STATE.adminHash || DEFAULT_HASH;
 
 /* ---------- http ---------- */
-const MIME = { '.html':'text/html; charset=utf-8', '.png':'image/png', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.ico':'image/x-icon', '.svg':'image/svg+xml', '.txt':'text/plain' };
+const MIME = { '.html':'text/html; charset=utf-8', '.png':'image/png', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.ico':'image/x-icon', '.svg':'image/svg+xml', '.txt':'text/plain', '.webmanifest':'application/manifest+json' };
 function send(res, code, obj) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(b); }
 function body(req, limit = 6e6) { return new Promise((res, rej) => { let n = 0; const c = []; req.on('data', d => { n += d.length; if (n > limit) { rej(new Error('too large')); req.destroy(); } else c.push(d); }); req.on('end', () => { try { res(JSON.parse(Buffer.concat(c).toString() || '{}')); } catch (e) { rej(e); } }); req.on('error', rej); }); }
 
 async function api(req, res, u) {
   const r = u.pathname.replace(/^\/api\//, ''), ip = req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress;
-  if (r === 'ping') return send(res, 200, { ok: true, tz: TZ, store: store.kind });
+  if (r === 'ping') return send(res, 200, { ok: true, tz: TZ, store: store.kind, lock: !!STATE.lockDevices, registered: devOk(req) });
   if (r === 'kiosk' && req.method === 'GET') {
     const db = STATE.db, c = db.cfg, st = [];
     for (const id in db.students) { const s = db.students[id]; if (s.faces && s.faces.length) st.push({ id, name: s.name, faces: s.faces }); }
     return send(res, 200, { students: st, cfg: { thr: c.thr, blink: c.blink, gap: c.gap, pause: c.pause, photos: c.photos, auto: c.auto } });
   }
   if (r === 'punch' && req.method === 'POST') {
+    if (STATE.lockDevices && !devOk(req)) return send(res, 403, { ok: false, err: 'This device is not registered for punching. Ask the admin.' });
     const b = await body(req), db = STATE.db;
     if (!Array.isArray(b.desc) || b.desc.length !== 128) return send(res, 400, { err: 'bad face data' });
     const m = match(b.desc, db); if (!m) return send(res, 200, { ok: false, err: 'Face not recognized' });
@@ -166,6 +169,23 @@ async function api(req, res, u) {
     const b = await body(req, 5e3); if (!b.u || String(b.p || '').length < 6) return send(res, 400, { err: 'Enter a username and a password of at least 6 characters' });
     STATE.adminHash = adminHash(b.u, String(b.p)); await persist(); return send(res, 200, { ok: true });
   }
+  if (r === 'admin/devices' && req.method === 'GET') return send(res, 200, { lock: !!STATE.lockDevices, devices: (STATE.devices || []).map(d => ({ id: d.id, name: d.name, at: d.at })), thisOk: devOk(req) });
+  if (r === 'admin/device' && req.method === 'POST') {
+    const b = await body(req, 2e3), name = String(b.name || '').trim().slice(0, 40) || 'Kiosk';
+    if ((STATE.devices || []).length >= 20) return send(res, 400, { err: 'Too many devices. Remove one first.' });
+    const key = crypto.randomBytes(24).toString('hex'), id = crypto.randomBytes(4).toString('hex');
+    STATE.devices = (STATE.devices || []).concat([{ id, name, hash: sha(key), at: Date.now() }]); await persist();
+    return send(res, 200, { ok: true, id, key });
+  }
+  if (r === 'admin/device/delete' && req.method === 'POST') {
+    const b = await body(req, 2e3); STATE.devices = (STATE.devices || []).filter(d => d.id !== b.id);
+    if (!STATE.devices.length) STATE.lockDevices = false; await persist(); return send(res, 200, { ok: true, lock: !!STATE.lockDevices });
+  }
+  if (r === 'admin/devlock' && req.method === 'POST') {
+    const b = await body(req, 2e3);
+    if (b.on && !devOk(req)) return send(res, 400, { err: 'Register this device first, then turn the lock on.' });
+    STATE.lockDevices = !!b.on; await persist(); return send(res, 200, { ok: true, lock: STATE.lockDevices });
+  }
   if (r === 'admin/erase' && req.method === 'POST') { STATE.db = norm({}); STATE.rev++; await store.delPhotos(''); await persist(); return send(res, 200, { ok: true }); }
   return send(res, 404, { err: 'not found' });
 }
@@ -173,7 +193,7 @@ async function api(req, res, u) {
 function serve(req, res, u) {
   let p = decodeURIComponent(u.pathname); if (p === '/') p = '/index.html';
   const f = path.normalize(path.join(PUBLIC, p)); if (!f.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
-  fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : 'public, max-age=86400' }); res.end(b); });
+  fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': (p === '/index.html' || p === '/sw.js' || p === '/manifest.webmanifest') ? 'no-cache' : 'public, max-age=86400' }); res.end(b); });
 }
 
 async function main() {

@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DARTime · OJT Attendance Management System</title>
 <meta name="theme-color" content="#1C1C28">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DARTime">
 <link rel="icon" id="favicon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 120 120%27%3E%3Crect width=%27120%27 height=%27120%27 rx=%2728%27 fill=%27%231C1C28%27/%3E%3Cpath d=%27M24 22H86A12 12 0 0 1 98 34V90A12 12 0 0 1 86 102H24A12 12 0 0 1 12 90V34A12 12 0 0 1 24 22Z%27 fill=%27none%27 stroke=%27%23DDE3FF%27 stroke-width=%276%27/%3E%3Ccircle cx=%2784%27 cy=%2782%27 r=%2728%27 fill=%27%231C1C28%27 stroke=%27%23A9B8FF%27 stroke-width=%278%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap">
@@ -325,6 +330,7 @@ button:focus-visible,a:focus-visible,.tabs button:focus-visible{outline:2px soli
 .foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 24px;color:var(--muted);font:13.5px var(--font-text);padding:20px 4px 0;margin-top:34px;border-top:1px solid var(--line)}
 .foot b{color:var(--ink);font-weight:600}
 table.log tbody tr.today{background:var(--ok-soft)}
+.devrow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.devrow small{display:block;color:var(--muted)}
 img,video,canvas,table{max-width:100%}
 .view{min-width:0}
 main{display:block;margin-top:clamp(14px,2.4vw,26px)}
@@ -412,6 +418,7 @@ main{display:block;margin-top:clamp(14px,2.4vw,26px)}
               <canvas id="ov"></canvas>
               <div class="ph" id="camPh">The camera is off. Press Start camera and allow access.</div>
             </div>
+            <div class="banner warn" id="devBlock" hidden><div class="rn">Locked</div><div class="rs">Punching only works on the registered office device. Please use the office tablet.</div></div>
             <div class="chip" id="camStatus">Camera off</div>
             <div class="row">
               <button class="solid" id="camStart" type="button">Start camera</button>
@@ -503,6 +510,15 @@ main{display:block;margin-top:clamp(14px,2.4vw,26px)}
 
     <section class="view" id="view-settings" hidden>
       <div class="stack">
+        <div class="card" id="devCard" hidden>
+          <h2>Kiosk devices</h2>
+          <p class="muted">Register the office tablet. With the lock on, only registered devices can punch. Anyone who opens the site from another phone or from home sees a locked camera.</p>
+          <label class="check"><input type="checkbox" id="devLock"><span>Only registered devices can punch</span></label>
+          <div class="field"><label for="devName">Name for this device</label><input id="devName" type="text" autocomplete="off" placeholder="Office tablet"></div>
+          <div class="row"><button class="solid" id="devAdd" type="button">Register this device</button></div>
+          <p class="muted" id="devThis"></p>
+          <div id="devList"></div>
+        </div>
         <div class="card">
           <h2>DARTime</h2>
           <div class="form">
@@ -594,7 +610,9 @@ const CFG = {
   required:540, daily:8, floor:'06:00', cap:'', lunch:60, workDays:[1,2,3,4], wdv:3,
   oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:''
 };
-const TKEY = 'dartime-session';
+const TKEY = 'dartime-session', DKEY = 'dartime-device';
+let DEVLOCK = false, DEVOK = true;
+const devKey = () => { try { return localStorage.getItem(DKEY) || ''; } catch (e) { return ''; } };
 let REMOTE = false, TOKEN = '', BASE = null, syncT = 0, syncing = false, lastRev = 0;
 let DB, selId = null, tab = 'punch', view = (() => { const n = nowPH(); return {y:n.getFullYear(), m:n.getMonth()}; })();
 const C = () => DB.cfg;
@@ -619,6 +637,7 @@ async function api(path, opt) {
   const o = Object.assign({method:'GET', headers:{}}, opt || {});
   if (o.json !== undefined) { o.method = 'POST'; o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(o.json); delete o.json; }
   if (TOKEN) o.headers.Authorization = 'Bearer ' + TOKEN;
+  if (devKey()) o.headers['X-Device-Key'] = devKey();
   const r = await fetch('api/' + path, o); let j = {}; try { j = await r.json(); } catch (e) {}
   if (r.status === 401 && TOKEN && j.err === 'login') adminExpired();
   return {status:r.status, ok:r.ok, j};
@@ -656,6 +675,15 @@ async function restoreSession() {
   let t = ''; try { t = localStorage.getItem(TKEY) || ''; } catch (e) {} if (!t) return;
   TOKEN = t;
   try { const r = await api('admin/db'); if (r.ok) { isAdmin = true; lastAct = Date.now(); DB = normalize(r.j.db); DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = null; } else setToken(''); } catch (e) { /* offline: keep the token, try again later */ }
+}
+async function loadDevices() {
+  if (!REMOTE || !isAdmin) { $('devCard').hidden = true; return; }
+  $('devCard').hidden = false;
+  const r = await api('admin/devices'); if (!r.ok) return;
+  $('devLock').checked = !!r.j.lock; DEVLOCK = !!r.j.lock; DEVOK = !DEVLOCK || !!r.j.thisOk;
+  $('devThis').textContent = r.j.thisOk ? 'This device is registered.' : 'This device is not registered.';
+  $('devList').innerHTML = r.j.devices.length ? r.j.devices.map(d => '<div class="devrow"><span>' + esc(d.name) + '<small>Added ' + new Date(d.at).toLocaleDateString('en', {month:'short', day:'numeric', year:'numeric'}) + '</small></span><button class="ghost" type="button" data-dev="' + esc(d.id) + '">Remove</button></div>').join('') : '<p class="muted">No devices registered yet.</p>';
+  showDevBlock();
 }
 async function loadAdmin() {
   const r = await api('admin/db'); if (!r.ok) return false;
@@ -1106,6 +1134,7 @@ function setTab(t) {
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   ['punch','log','dtr','students','settings'].forEach(v => { $('view-' + v).hidden = v !== t; });
   fx.tab($('view-' + t));
+  if (t === 'settings') loadDevices().catch(() => {});
   if (t === 'log') renderLog(); if (t === 'dtr') renderDTR(); renderMonthTotals();
 }
 async function goTab(t) { if (t !== 'punch' && locked()) { if (!await askLogin()) return; } setTab(t); }
@@ -1164,6 +1193,7 @@ function drawBox(f, kind) {
 }
 async function startCamera() {
   if (cam.stream) return;
+  if (REMOTE && DEVLOCK && !DEVOK) { showDevBlock(); return; }
   setStatus('Starting camera…');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('This browser or address does not allow camera access. Use https or localhost.', 'bad'); return; }
   try { cam.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}, audio:false}); }
@@ -1243,6 +1273,8 @@ function showResult(s, text, photo, kind) {
   fx.result(r, kind);
   r.hidden = false; clearTimeout(resultTimer); resultTimer = setTimeout(() => { r.hidden = true; }, (+C().pause || 5) * 1000);
 }
+async function refreshLock() { if (!REMOTE) return; try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; showDevBlock(); } catch (e) {} }
+function showDevBlock() { const b = $('devBlock'); if (b) b.hidden = !(REMOTE && DEVLOCK && !DEVOK); if (REMOTE && DEVLOCK && !DEVOK) { $('camStart').disabled = true; setStatus('Locked: this device is not registered', 'bad'); } else $('camStart').disabled = false; }
 async function punchFor(id, manual, desc) {
   const s = DB.students[id]; if (!s) return;
   if (REMOTE) {
@@ -1418,7 +1450,8 @@ function bindCfg(id, key, type, min) {
   });
 }
 async function init() {
-  try { const r = await fetch('api/ping'); const j = await r.json(); REMOTE = !!(j && j.ok); } catch (e) { REMOTE = false; }
+  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; } } catch (e) { REMOTE = false; }
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (REMOTE) await loadKiosk(); else DB = load();
   renderClock();
   if (!REMOTE) openIDB().then(() => { if (tab === 'log') renderLog(); });
@@ -1434,6 +1467,13 @@ async function init() {
     if (img) { const key = img.dataset.ph, p = key.split('|'); openModal('<img class="big-ph" src="' + phCache[key] + '" alt="Punch photo"><p style="margin:10px 0 0">' + esc(cur() ? cur().name : '') + ' · ' + esc(SLOTS[p[2]][0]) + ' · ' + esc(p[1]) + ' ' + f12(cur() && cur().days[p[1]] ? cur().days[p[1]][p[2]] : '') + '</p><div class="row"><button class="solid" type="button" id="phClose">Close</button></div>', true); $('phClose').onclick = closeModal; return; }
     const b = e.target.closest('[data-clear]'); if (!b || locked() || !cur()) return; delete cur().days[b.dataset.clear]; save(); renderDerived();
   });
+  $('devAdd').onclick = async () => {
+    const r = await api('admin/device', {json:{name:$('devName').value}}); if (!r.ok) { toast(r.j.err || 'Could not register'); return; }
+    try { localStorage.setItem(DKEY, r.j.key); } catch (e) { toast('This browser blocked saving the device key'); return; }
+    $('devName').value = ''; toast('This device is registered'); await loadDevices();
+  };
+  $('devLock').onchange = async e => { const r = await api('admin/devlock', {json:{on:e.target.checked}}); if (!r.ok) { toast(r.j.err || 'Could not change the lock'); } await loadDevices(); toast(DEVLOCK ? 'Lock is on' : 'Lock is off'); };
+  $('devList').onclick = async e => { const b = e.target.closest('button[data-dev]'); if (!b) return; const r = await api('admin/device/delete', {json:{id:b.dataset.dev}}); if (r.ok) { toast('Device removed'); await loadDevices(); } };
   $('logUnlock').onclick = askLogin;
   $('lockBtn').onclick = () => { if (isAdmin) doLogout(); else askLogin(); };
 
@@ -1504,9 +1544,10 @@ async function init() {
   document.addEventListener('pointerdown', () => { lastAct = Date.now(); });
   setInterval(() => { if (isAdmin && Date.now() - lastAct > 30 * 60 * 1000) doLogout('Admin logged out after 30 minutes without activity'); }, 10000);
   setInterval(pullAdmin, 10000);
-  setInterval(() => { if (REMOTE && !isAdmin && !cam.enroll) loadKiosk(); }, 60000);
+  setInterval(() => { if (REMOTE && !isAdmin && !cam.enroll) loadKiosk(); refreshLock(); }, 60000);
 
   if (REMOTE) await restoreSession();
+  showDevBlock();
   renderAll(); setTab('punch');
   let lastDay = keyOf(nowPH()), tick = 0;
   setInterval(() => {
