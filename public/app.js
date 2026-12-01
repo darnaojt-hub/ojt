@@ -46,7 +46,7 @@ const CFG = {
 const TKEY = 'dartime-session', DKEY = 'dartime-device';
 let DEVLOCK = false, DEVOK = true;
 const devKey = () => { try { return localStorage.getItem(DKEY) || ''; } catch (e) { return ''; } };
-let REMOTE = false, TOKEN = '', BASE = null, syncT = 0, syncing = false, lastRev = 0;
+let REMOTE = false, VENDOR = false, TOKEN = '', BASE = null, syncT = 0, syncing = false, lastRev = 0, pushFails = 0, serverDown = false, kioskRetry = 0;
 let DB, selId = null, tab = 'punch', view = (() => { const n = nowPH(); return {y:n.getFullYear(), m:n.getMonth()}; })();
 const C = () => DB.cfg;
 const students = () => Object.values(DB.students).sort((a,b) => a.name.localeCompare(b.name));
@@ -71,8 +71,11 @@ async function api(path, opt) {
   if (o.json !== undefined) { o.method = 'POST'; o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(o.json); delete o.json; }
   if (TOKEN) o.headers.Authorization = 'Bearer ' + TOKEN;
   if (devKey()) o.headers['X-Device-Key'] = devKey();
-  const r = await fetch('api/' + path, o); let j = {}; try { j = await r.json(); } catch (e) {}
+  let r; try { r = await fetch('api/' + path, o); } catch (e) { return {status:0, ok:false, j:{err:'Cannot reach the server. Check the internet connection.'}}; }
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!j || typeof j !== 'object') j = {};
   if (r.status === 401 && TOKEN && j.err === 'login') adminExpired();
+  if (!r.ok && !j.err) j.err = r.status >= 500 ? 'The server had a problem. Please try again.' : 'Something went wrong (' + r.status + ').';
   return {status:r.status, ok:r.ok, j};
 }
 function flat(o, p, out) {
@@ -86,7 +89,10 @@ function diffOps(a, b) {
   flat({cfg:a.cfg, students:a.students}, [], A); flat({cfg:b.cfg, students:b.students}, [], B);
   for (const [k, v] of B) if (A.get(k) !== v) ops.push({p:JSON.parse(k), v:JSON.parse(v)});
   for (const k of A.keys()) if (!B.has(k)) ops.push({p:JSON.parse(k), d:1});
-  return ops;
+  const gone = Object.keys(a.students || {}).filter(id => !(b.students || {})[id]);
+  if (!gone.length) return ops;
+  const g = new Set(gone);
+  return ops.filter(o => !(o.p[0] === 'students' && g.has(o.p[1]))).concat(gone.map(id => ({p:['students', id], d:1})));
 }
 function setSaved(t) { const el = $('saved'); if (el && el.textContent !== t) el.textContent = t; }
 async function pushOps() {
@@ -94,21 +100,37 @@ async function pushOps() {
   const snap = jclone(DB), ops = diffOps(BASE, snap);
   if (!ops.length) { setSaved('Saved on server'); return; }
   syncing = true;
-  try { const r = await api('admin/ops', {json:{ops}}); syncing = false; if (r.ok) { BASE = snap; lastRev = r.j.rev; setSaved('Saved ' + f12(nowHM())); } else if (isAdmin) { toast('Could not save to the server. Retrying…', 'bad'); syncT = setTimeout(pushOps, 5000); } }
-  catch (e) { syncing = false; setSaved('Offline, retrying…'); syncT = setTimeout(pushOps, 5000); }
+  const r = await api('admin/ops', {json:{ops}});
+  syncing = false;
+  if (r.ok) { pushFails = 0; BASE = snap; lastRev = r.j.rev; setSaved('Saved ' + f12(nowHM())); return; }
+  if (!isAdmin || r.status === 401) return;
+  if (r.status === 0) { setSaved('Offline, will save when back online'); syncT = setTimeout(pushOps, 5000); return; }
+  pushFails++;
+  if (pushFails >= 3 || (r.status >= 400 && r.status < 500)) {
+    pushFails = 0; toast('That change could not be saved. Showing the latest data from the server.', 'bad');
+    await loadAdmin(); setSaved('Reloaded from server'); return;
+  }
+  setSaved('Retrying…'); syncT = setTimeout(pushOps, 2500 * pushFails);
 }
 async function loadKiosk() {
-  try {
-    const r = await api('kiosk'); if (!r.ok) return;
-    const st = {}; r.j.students.forEach(x => { st[x.id] = {id:x.id, name:x.name, faces:x.faces, days:{}}; });
-    DB = normalize({students:st, cfg:r.j.cfg}); DB.sample = false; setSaved('');
-    if (typeof renderAll === 'function' && $('board')) { renderSelects(); renderDerived(); }
-  } catch (e) { if (!DB) { DB = normalize({students:{}, cfg:{}}); DB.sample = false; } setSaved('Server unreachable'); }
+  clearTimeout(kioskRetry);
+  const r = await api('kiosk');
+  if (!r.ok || !Array.isArray(r.j.students)) {
+    serverDown = true; if (!DB) DB = normalize({students:{}, cfg:{}});
+    setSaved('Server unreachable'); if (cam.running && !cam.enroll) setStatus(idleMsg(), 'warn');
+    kioskRetry = setTimeout(() => { if (!isAdmin) loadKiosk(); }, 10000); return;
+  }
+  const st = {}; r.j.students.forEach(x => { st[x.id] = {id:x.id, name:x.name, faces:x.faces, days:{}}; });
+  DB = normalize({students:st, cfg:r.j.cfg}); DB.sample = false; setSaved('');
+  if (serverDown) { serverDown = false; if (cam.running && !cam.enroll) setStatus(idleMsg()); }
+  if (typeof renderAll === 'function' && $('board')) { renderSelects(); renderDerived(); }
 }
 async function restoreSession() {
   let t = ''; try { t = localStorage.getItem(TKEY) || ''; } catch (e) {} if (!t) return;
   TOKEN = t;
-  try { const r = await api('admin/db'); if (r.ok) { isAdmin = true; lastAct = Date.now(); DB = normalize(r.j.db); DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = null; } else setToken(''); } catch (e) { /* offline: keep the token, try again later */ }
+  const r = await api('admin/db'), d = r.ok ? normalize(r.j.db) : null;
+  if (d) { isAdmin = true; lastAct = Date.now(); DB = d; DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = null; }
+  else if (r.status === 401) setToken(''); /* offline: keep the token and try again next time */
 }
 async function loadDevices() {
   if (!REMOTE || !isAdmin) { $('devCard').hidden = true; return; }
@@ -120,8 +142,9 @@ async function loadDevices() {
   showDevBlock();
 }
 async function loadAdmin() {
-  const r = await api('admin/db'); if (!r.ok) return false;
-  DB = normalize(r.j.db); DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = null; renderAll(); return true;
+  const r = await api('admin/db'), d = r.ok ? normalize(r.j.db) : null; if (!d) return false;
+  clearTimeout(syncT); syncT = 0; pushFails = 0;
+  const keep = selId; DB = d; DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = DB.students[keep] ? keep : null; renderAll(); return true;
 }
 function adminExpired() { if (!isAdmin) return; setToken(''); isAdmin = false; clearTimeout(syncT); syncT = 0; loadKiosk().then(() => { applyLock(); }); toast('Logged out. Please log in again.', 'warn'); }
 async function doLogout(msg) {
@@ -133,7 +156,10 @@ async function pullAdmin() {
   if (!REMOTE || !isAdmin || syncT || syncing) return;
   const t = document.activeElement && document.activeElement.tagName; if (t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA') return;
   if (!$('modal').hidden) return;
-  try { const r = await api('admin/db'); if (!r.ok || r.j.rev === lastRev || syncT || syncing) return; const keep = selId; DB = normalize(r.j.db); DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = DB.students[keep] ? keep : null; renderAll(); } catch (e) {}
+  const r = await api('admin/db?since=' + lastRev);
+  if (!r.ok || r.j.same || r.j.rev === lastRev || syncT || syncing || !isAdmin) return;
+  const d = normalize(r.j.db); if (!d) return;
+  const keep = selId; DB = d; DB.sample = false; BASE = jclone(DB); lastRev = r.j.rev; selId = DB.students[keep] ? keep : null; renderAll();
 }
 function save() {
   if (REMOTE) { if (isAdmin) { clearTimeout(syncT); syncT = setTimeout(pushOps, 350); setSaved('Saving…'); } return; }
@@ -309,12 +335,10 @@ function askLogin() {
       const go = $('lgGo'); go.disabled = true; go.lastChild.textContent = 'Checking…';
       const reset = () => { if ($('lgGo')) { go.disabled = false; go.lastChild.textContent = 'Log in'; } };
       if (REMOTE) {
-        let r;
-        try { r = await api('login', {json:{u:$('lgU').value, p:$('lgP').value}}); }
-        catch (e) { reset(); err('Cannot reach the server. Check your connection and try again.'); return; }
-        if (!r.ok) { reset(); err(r.j.err || (r.status === 401 ? 'Wrong username or password' : 'The server answered with an error (' + r.status + '). Try again in a moment.')); $('lgP').value = ''; $('lgP').focus(); return; }
+        const r = await api('login', {json:{u:$('lgU').value, p:$('lgP').value}});
+        if (!r.ok || !r.j.token) { reset(); err(r.j.err || 'Wrong username or password'); if (r.status !== 0) { $('lgP').value = ''; } $('lgP').focus(); return; }
         setToken(r.j.token); isAdmin = true; lastAct = Date.now(); modalClose = null; closeModal(); applyLock(); finish(true);
-        try { await loadAdmin(); } catch (e) { toast('Logged in, but the student data did not load: ' + (e && e.message || e), 'bad'); }
+        if (!await loadAdmin()) toast('Logged in, but the student data did not load. Please reload the page.', 'bad');
         toast('Welcome, admin');
         return;
       }
@@ -336,19 +360,10 @@ function applyLock() {
   requestAnimationFrame(() => moveInk(true));
 }
 
-/* ---------- theme and effects (saved on this device only) ---------- */
-const THEME_KEY = 'dartime-theme', FX_KEY = 'dartime-fx';
+/* ---------- effects (saved on this device only); DARTime is dark only ---------- */
+const FX_KEY = 'dartime-fx';
 const getPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-const lightMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
-function applyTheme() {
-  const pref = getPref(THEME_KEY, 'auto'), dark = pref === 'dark' || (pref === 'auto' && !(lightMQ && lightMQ.matches));
-  root.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.content = dark ? '#06240f' : '#f3f6ef'; });
-  const b = $('themeBtn'); b.querySelector('use').setAttribute('href', dark ? '#i-sun' : '#i-moon'); b.setAttribute('aria-label', dark ? 'Switch to light colors' : 'Switch to dark colors'); b.title = b.getAttribute('aria-label');
-  const fl = document.querySelector('.foot-logo'); if (fl) fl.src = dark ? 'assets/dartime-logo-dark-480.webp' : 'assets/dartime-logo-480.webp';
-  document.querySelectorAll('#themeSeg [data-theme-set]').forEach(x => x.setAttribute('aria-checked', String(x.dataset.themeSet === pref)));
-}
 let autoLite = false;
 function applyFx() {
   const pref = getPref(FX_KEY, 'auto'), n = navigator;
@@ -620,10 +635,10 @@ function loadEngine() {
   if (engine.p) return engine.p;
   engine.state = 'loading';
   engine.p = (async () => {
-    if (!window.faceapi) { try { await loadScript(LOCAL_LIB); } catch (e) { await loadScript(CDN_LIB); } }
+    if (!window.faceapi) { if (VENDOR) { try { await loadScript(LOCAL_LIB); } catch (e) { await loadScript(CDN_LIB); } } else await loadScript(CDN_LIB); }
     try { if (faceapi.tf && faceapi.tf.ready) await faceapi.tf.ready(); } catch (e) {}
     let lastErr;
-    for (const base of [LOCAL_MODELS, CDN_MODELS]) {
+    for (const base of VENDOR ? [LOCAL_MODELS, CDN_MODELS] : [CDN_MODELS]) {
       try {
         await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(base), faceapi.nets.faceLandmark68Net.loadFromUri(base), faceapi.nets.faceRecognitionNet.loadFromUri(base)]);
         engine.ready = true; engine.state = 'ready'; return;
@@ -697,7 +712,7 @@ async function keepAwake(on) {
   } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cam.running) keepAwake(true); });
-const idleMsg = () => anyFaces() ? 'Look straight at the camera' : 'No faces registered yet. Ask the admin.';
+const idleMsg = () => serverDown ? 'Cannot reach the server. Trying again…' : anyFaces() ? 'Look straight at the camera' : 'No faces registered yet. Ask the admin.';
 async function startCamera() {
   if (cam.stream) return;
   if (REMOTE && DEVLOCK && !DEVOK) { showDevBlock(); return; }
@@ -804,7 +819,7 @@ function hideResult(quiet) {
   r.hidden = true; if (!quiet && cam.running) { setStage('scan'); setStatus(idleMsg()); }
 }
 $('result').addEventListener('click', () => { hideResult(); cam.pauseUntil = Date.now() + 400; });
-async function refreshLock() { if (!REMOTE) return; try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; showDevBlock(); } catch (e) {} }
+async function refreshLock() { if (!REMOTE) return; try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; showDevBlock(); } catch (e) {} }
 function showDevBlock() { const b = $('devBlock'), on = REMOTE && DEVLOCK && !DEVOK; if (b) b.hidden = !on; $('camStart').disabled = on; if (on) { if (cam.stream) stopCamera(); setStatus('Locked: this device is not registered', 'bad'); } }
 async function punchFor(id, manual, desc) {
   const s = DB.students[id]; if (!s) return;
@@ -812,9 +827,9 @@ async function punchFor(id, manual, desc) {
     cam.pauseUntil = Date.now() + (+C().pause || 5) * 1000;
     const photo = C().photos ? snap() : ''; let r;
     setStatus('Saving…', 'ok');
-    try { r = await api('punch', {json:{desc:Array.from(desc || cam.lastDesc || [], x => +x.toFixed(4)), mode, photo}}); }
-    catch (e) { showResult(s.name, {err:'Cannot reach the server. Please try again.'}, 'warn'); chime(false); return; }
+    r = await api('punch', {json:{desc:Array.from(desc || cam.lastDesc || [], x => +x.toFixed(4)), mode, photo}});
     const j = r.j || {};
+    if (r.status === 0) { cam.pauseUntil = Date.now() + 1500; showResult(s.name, {err:'Cannot reach the server. Please try again in a moment.'}, 'warn'); chime(false); cam.cand = null; return; }
     if (j.ok) { chime(true, j.slot); showResult(j.name, {slot:j.slot, label:j.label, time:j.time}, 'ok'); setStatus(j.name + ' · ' + j.label + ' ' + j.time, 'ok'); }
     else { chime(false); showResult(j.name || s.name, {err:j.err || 'Could not record'}, 'warn'); }
     cam.cand = null; return;
@@ -999,15 +1014,14 @@ function rovingRadio(group, sel, onPick) {
   });
 }
 async function init() {
-  applyTheme(); applyFx();
-  if (lightMQ && lightMQ.addEventListener) lightMQ.addEventListener('change', applyTheme);
+  root.dataset.theme = 'dark'; applyFx();
   if (!REDUCE) {
     document.body.classList.add('intro');
     document.querySelectorAll('.k-info > *').forEach((el, i) => el.style.setProperty('--n', i));
     document.querySelectorAll('#modes .mode').forEach((el, i) => el.style.setProperty('--n', i));
     setTimeout(() => document.body.classList.remove('intro'), 1900);
   }
-  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; } } catch (e) { REMOTE = false; }
+  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; } } catch (e) { REMOTE = location.protocol !== 'file:'; }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (REMOTE) await loadKiosk(); else DB = load();
   renderClock();
@@ -1035,8 +1049,6 @@ async function init() {
   $('devList').onclick = async e => { const b = e.target.closest('button[data-dev]'); if (!b) return; const r = await api('admin/device/delete', {json:{id:b.dataset.dev}}); if (r.ok) { toast('Device removed'); await loadDevices(); } };
   $('logUnlock').onclick = askLogin;
   $('lockBtn').onclick = () => { if (isAdmin) doLogout(); else askLogin(); };
-  $('themeBtn').onclick = () => { setPref(THEME_KEY, root.dataset.theme === 'dark' ? 'light' : 'dark'); applyTheme(); };
-  $('themeSeg').addEventListener('click', e => { const b = e.target.closest('[data-theme-set]'); if (b) { setPref(THEME_KEY, b.dataset.themeSet); applyTheme(); } });
   $('fxSeg').addEventListener('click', e => { const b = e.target.closest('[data-fx-set]'); if (b) { setPref(FX_KEY, b.dataset.fxSet); autoLite = false; applyFx(); toast(b.dataset.fxSet === 'lite' ? 'Lite effects on for this device' : b.dataset.fxSet === 'full' ? 'Full effects on for this device' : 'Effects chosen automatically'); } });
 
   $('camStart').onclick = startCamera; $('camStop').onclick = stopCamera;
@@ -1128,5 +1140,6 @@ async function init() {
   if (kiosk || FINE) idle(warmEngine);
   if (kiosk && !(DEVLOCK && !DEVOK)) { try { const p = await navigator.permissions.query({name:'camera'}); if (p.state === 'granted') startCamera(); } catch (e) {} }
 }
+window.addEventListener('unhandledrejection', e => { console.warn('DARTime:', e.reason && e.reason.message || e.reason); e.preventDefault(); });
 init();
 })();

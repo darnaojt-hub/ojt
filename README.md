@@ -40,7 +40,7 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 
 ## Notes
 
-- Design: colors come from the DARTime logo and the DAR Batangas seal (forest and seal green with logo gold). Each device can switch between light and dark with the sun/moon button, or in Settings → This device.
+- Design: colors come from the DARTime logo and the DAR Batangas seal (forest and seal green with logo gold). DARTime uses one dark theme on every device.
 - Motion is built in (CSS and the Web Animations API), with no animation library. Slower tablets switch to Lite effects automatically (no blur or moving background) so the camera stays smooth; you can also pick Full or Lite in Settings → This device. Motion is turned down when the device is set to reduce motion.
 - The page is split into `index.html`, `app.css` and `app.js`. The server gzips them and the app caches them, so the kiosk opens fast. The Excel library only loads when the DTR tab is opened.
 - On a registered kiosk device that already allowed the camera, the camera starts by itself and the screen stays awake while it runs.
