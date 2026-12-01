@@ -1,6 +1,6 @@
 'use strict';
 // DARTime server: static files + a small JSON API. No dependencies, except `pg` when DATABASE_URL is set.
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), url = require('url');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), url = require('url'), zlib = require('zlib');
 
 const PORT = +process.env.PORT || 3000;
 const TZ = process.env.TZ_NAME || 'Asia/Manila';
@@ -119,7 +119,7 @@ const devOk = req => { const k = String(req.headers['x-device-key'] || ''); if (
 const curHash = () => ENV_HASH || STATE.adminHash || DEFAULT_HASH;
 
 /* ---------- http ---------- */
-const MIME = { '.html':'text/html; charset=utf-8', '.png':'image/png', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.ico':'image/x-icon', '.svg':'image/svg+xml', '.txt':'text/plain', '.webmanifest':'application/manifest+json' };
+const MIME = { '.html':'text/html; charset=utf-8', '.png':'image/png', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.ico':'image/x-icon', '.svg':'image/svg+xml', '.txt':'text/plain', '.webmanifest':'application/manifest+json', '.webp':'image/webp', '.jpg':'image/jpeg', '.woff2':'font/woff2' };
 function send(res, code, obj) { const b = JSON.stringify(obj); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(b); }
 function body(req, limit = 6e6) { return new Promise((res, rej) => { let n = 0; const c = []; req.on('data', d => { n += d.length; if (n > limit) { rej(new Error('too large')); req.destroy(); } else c.push(d); }); req.on('end', () => { try { res(JSON.parse(Buffer.concat(c).toString() || '{}')); } catch (e) { rej(e); } }); req.on('error', rej); }); }
 
@@ -190,10 +190,29 @@ async function api(req, res, u) {
   return send(res, 404, { err: 'not found' });
 }
 
+/* static files: gzip for text, ETag so phones and the kiosk re-download only what changed */
+const COMPRESS = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest', '.txt']);
+const fileCache = new Map();
 function serve(req, res, u) {
-  let p = decodeURIComponent(u.pathname); if (p === '/') p = '/index.html';
+  let p; try { p = decodeURIComponent(u.pathname); } catch (e) { res.writeHead(400); return res.end(); }
+  if (p === '/') p = '/index.html';
   const f = path.normalize(path.join(PUBLIC, p)); if (!f.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
-  fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); return res.end('Not found'); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': (p === '/index.html' || p === '/sw.js' || p === '/manifest.webmanifest') ? 'no-cache' : 'public, max-age=86400' }); res.end(b); });
+  fs.stat(f, (e, st) => {
+    if (e || !st.isFile()) { res.writeHead(404); return res.end('Not found'); }
+    const ext = path.extname(f), noCache = p === '/index.html' || p === '/sw.js' || p === '/manifest.webmanifest';
+    const etag = 'W/"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16) + '"';
+    const hdr = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': noCache ? 'no-cache' : (u.query && u.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=86400'), 'ETag': etag, 'Vary': 'Accept-Encoding', 'X-Content-Type-Options': 'nosniff' };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, hdr); return res.end(); }
+    const zip = COMPRESS.has(ext) && st.size > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const out = entry => { const b = zip ? entry.gz : entry.raw; if (zip) hdr['Content-Encoding'] = 'gzip'; hdr['Content-Length'] = b.length; res.writeHead(200, hdr); res.end(req.method === 'HEAD' ? undefined : b); };
+    const c = fileCache.get(f); if (c && c.etag === etag) return out(c);
+    fs.readFile(f, (e2, raw) => {
+      if (e2) { res.writeHead(404); return res.end('Not found'); }
+      const entry = { etag, raw, gz: COMPRESS.has(ext) && raw.length > 1024 ? zlib.gzipSync(raw, { level: 9 }) : null };
+      if (raw.length < 4e6) fileCache.set(f, entry);
+      out(entry);
+    });
+  });
 }
 
 async function main() {
