@@ -7,11 +7,12 @@ const TZ = process.env.TZ_NAME || 'Asia/Manila';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC = path.join(__dirname, 'public');
 const VENDOR = fs.existsSync(path.join(PUBLIC, 'vendor', 'face-api.js')); // self-hosted face engine present?
+const BUILD = (() => { const h = crypto.createHash('sha256'); for (const f of ['index.html', 'app.js', 'app.css', 'sw.js']) { try { h.update(fs.readFileSync(path.join(PUBLIC, f))); } catch (e) {} } try { h.update(fs.readFileSync(__filename)); } catch (e) {} return h.digest('hex').slice(0, 12); })();
 const DEFAULT_HASH = 'a8badc16b480c4e99f83ff4e18398785ce883f4f556725c0dd7d40730af8c953'; // BEBEBOYS / BEBEBOYKO
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const adminHash = (u, p) => sha('ojt-admin:' + String(u).trim().toLowerCase() + ':' + p);
 const ENV_HASH = process.env.ADMIN_PASSWORD ? adminHash(process.env.ADMIN_USER || 'BEBEBOYS', process.env.ADMIN_PASSWORD) : '';
-const CFG = { auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, required:540, daily:8, floor:'06:00', cap:'', lunch:60, workDays:[1,2,3,4], wdv:3, oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:'' };
+const CFG = { auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, required:540, daily:8, floor:'06:00', cap:'', lunch:60, autoOut:'14:00', autoGap:10, workDays:[1,2,3,4], wdv:3, oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:'' };
 const FIELDS = ['in', 'lo', 'li', 'out'];
 const LABEL = { in:'Time in', lo:'Lunch out', li:'Lunch in', out:'Time out' };
 
@@ -81,6 +82,32 @@ function nowParts() {
   const p = {}; new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date()).forEach(x => { p[x.type] = x.value; });
   return { date: p.year + '-' + p.month + '-' + p.day, hm: p.hour + ':' + p.minute };
 }
+const toMin = s => { if (!s || typeof s !== 'string') return null; const p = s.split(':'); const h = +p[0], m = +p[1]; return (isFinite(h) && isFinite(m)) ? h * 60 + m : null; };
+function dayMinutes(d, cfg, live) {
+  if (!d) return 0;
+  const floor = toMin(cfg.floor), cap = toMin(cfg.cap);
+  const seg = (a, b) => { if (a == null || b == null) return 0; if (floor != null) a = Math.max(a, floor); if (cap != null) b = Math.min(b, cap); return Math.max(0, b - a); };
+  const a = toMin(d.in), b = toMin(d.lo), c = toMin(d.li), e = toMin(d.out);
+  if (a != null && e != null && b == null && c == null) { const span = seg(a, e); return span > 300 ? Math.max(0, span - (+cfg.lunch || 0)) : span; }
+  let t = 0;
+  if (a != null) { if (b != null) t += seg(a, b); else if (live != null && c == null && e == null) t += seg(a, live); }
+  if (c != null) { if (e != null) t += seg(c, e); else if (live != null) t += seg(c, live); }
+  return t;
+}
+function hoursOf(s, cfg) {
+  const { date, hm } = nowParts(), live = toMin(hm); let total = 0;
+  for (const k in (s.days || {})) total += dayMinutes(s.days[k], cfg, k === date ? live : null);
+  return { todayMin: dayMinutes((s.days || {})[date], cfg, live), totalMin: total, req: +s.req || +cfg.required || 540 };
+}
+function kioskStats() {
+  const { date } = nowParts(); let enrolled = 0, on = 0, lunch = 0, done = 0;
+  for (const id in STATE.db.students) {
+    const s = STATE.db.students[id]; if (Array.isArray(s.faces) && s.faces.length) enrolled++;
+    const d = s.days && s.days[date]; if (!d || !d.in) continue;
+    if (d.out) done++; else if (d.lo && !d.li) lunch++; else on++;
+  }
+  return { enrolled, on, lunch, done };
+}
 const f12 = hm => { const [h, m] = hm.split(':').map(Number); return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM'); };
 
 /* ---------- face matching (same rule the page uses) ---------- */
@@ -97,9 +124,20 @@ function match(desc, db) {
   if (second - best.d < 0.04) return null;
   return best;
 }
-function pickSlot(d, mode) {
-  d = d || {};
-  if (mode === 'auto' || !FIELDS.includes(mode)) { if (d.out) return { err: 'Already done for today (' + f12(d.out) + ')' }; const n = FIELDS.find(f => !d[f]); return n ? { slot: n } : { err: 'Already done for today' }; }
+/* Auto picks the next step by itself. Two rules keep a hands-free kiosk honest:
+   - someone seen again within autoGap minutes is told they are already recorded (a passer-by is not punched again)
+   - after autoOut (default 2:00 PM), someone who never went out for lunch gets Time out, not Lunch out */
+function pickSlot(d, mode, hm, cfg) {
+  d = d || {}; cfg = cfg || CFG;
+  if (mode === 'auto' || !FIELDS.includes(mode)) {
+    if (d.out) return { err: 'Already done for today (' + f12(d.out) + ')', soft: true };
+    const last = FIELDS.slice().reverse().find(f => d[f]), gapMin = +cfg.autoGap || 0, now = toMin(hm);
+    if (last && now != null && gapMin > 0 && now - toMin(d[last]) < gapMin) return { err: LABEL[last] + ' already recorded at ' + f12(d[last]), soft: true, last };
+    if (!d.in) return { slot: 'in' };
+    if (!d.lo) { const ao = toMin(cfg.autoOut); return (ao != null && now != null && now >= ao) ? { slot: 'out' } : { slot: 'lo' }; }
+    if (!d.li) return { slot: 'li' };
+    return { slot: 'out' };
+  }
   if (d[mode]) return { err: LABEL[mode] + ' is already recorded at ' + f12(d[mode]) };
   if ((mode === 'lo' || mode === 'out') && !d.in) return { err: 'Record Time in first' };
   if (mode === 'li' && !d.lo) return { err: 'Record Lunch out first' };
@@ -174,11 +212,11 @@ function body(req, limit = 6e6) {
 
 async function api(req, res, u) {
   const r = u.pathname.replace(/^\/api\//, ''), ip = req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress;
-  if (r === 'ping') return send(res, 200, { ok: true, tz: TZ, store: store.kind, lock: !!STATE.lockDevices, registered: devOk(req), vendor: VENDOR });
+  if (r === 'ping') return send(res, 200, { ok: true, tz: TZ, store: store.kind, lock: !!STATE.lockDevices, registered: devOk(req), vendor: VENDOR, build: BUILD });
   if (r === 'kiosk' && req.method === 'GET') {
     const db = STATE.db, c = db.cfg, st = [];
     if (!STATE.lockDevices || devOk(req)) for (const id in db.students) { const s = db.students[id]; if (Array.isArray(s.faces) && s.faces.length) st.push({ id, name: s.name, faces: s.faces.filter(isDesc) }); }
-    return send(res, 200, { students: st, cfg: { thr: c.thr, blink: c.blink, gap: c.gap, pause: c.pause, photos: c.photos, auto: c.auto } });
+    return send(res, 200, { students: st, stats: kioskStats(), cfg: { thr: c.thr, blink: c.blink, gap: c.gap, pause: c.pause, photos: c.photos, auto: c.auto, autoOut: c.autoOut, autoGap: c.autoGap } });
   }
   if (r === 'punch' && req.method === 'POST') {
     if (STATE.lockDevices && !devOk(req)) return send(res, 403, { ok: false, err: 'This device is not registered for punching. Ask the admin.' });
@@ -187,12 +225,12 @@ async function api(req, res, u) {
     const m = match(b.desc, db); if (!m) return send(res, 200, { ok: false, err: 'Face not recognized' });
     const s = db.students[m.id], { date, hm } = nowParts();
     if (!isObj(s.days)) s.days = {}; const d = isObj(s.days[date]) ? s.days[date] : {}, gap = (+db.cfg.gap || 0) * 1000;
-    if (d.ts && Date.now() - d.ts < gap) { const last = FIELDS.slice().reverse().map(f => d[f]).find(Boolean); return send(res, 200, { ok: false, name: s.name, err: 'Already punched at ' + (last ? f12(last) : '') + '. Wait a moment.' }); }
-    const pk = pickSlot(d, b.mode); if (!pk.slot) return send(res, 200, { ok: false, name: s.name, err: pk.err });
+    if (d.ts && Date.now() - d.ts < gap) { const last = FIELDS.slice().reverse().map(f => d[f]).find(Boolean); return send(res, 200, Object.assign({ ok: false, soft: true, name: s.name, err: 'Already punched at ' + (last ? f12(last) : '') + '. Wait a moment.', avatar: s.avatar || '', stats: kioskStats() }, hoursOf(s, db.cfg))); }
+    const pk = pickSlot(d, b.mode, hm, db.cfg); if (!pk.slot) return send(res, 200, Object.assign({ ok: false, soft: !!pk.soft, name: s.name, err: pk.err, avatar: s.avatar || '', stats: kioskStats() }, hoursOf(s, db.cfg)));
     d[pk.slot] = hm; d.ts = Date.now(); if (d.note === undefined) d.note = ''; s.days[date] = d; STATE.rev++;
     if (b.photo && typeof b.photo === 'string' && b.photo.startsWith('data:image/') && b.photo.length < 400000 && db.cfg.photos) await store.putPhoto(m.id + '|' + date + '|' + pk.slot, b.photo).catch(e => console.error('Could not save the punch photo:', e.message));
     await persist();
-    return send(res, 200, { ok: true, name: s.name, slot: pk.slot, label: LABEL[pk.slot], time: f12(hm) });
+    return send(res, 200, Object.assign({ ok: true, name: s.name, slot: pk.slot, label: LABEL[pk.slot], time: f12(hm), avatar: s.avatar || '', stats: kioskStats() }, hoursOf(s, db.cfg)));
   }
   if (r === 'login' && req.method === 'POST') {
     const f = fails.get(ip) || { n: 0, until: 0 };
@@ -291,4 +329,4 @@ async function main() {
   process.on('SIGTERM', () => stop('SIGTERM')); process.on('SIGINT', () => stop('SIGINT'));
 }
 process.on('unhandledRejection', e => console.error('Unexpected error:', e));
-if (require.main === module) main(); else module.exports = { main, applyOps, match, pickSlot };
+if (require.main === module) main(); else module.exports = { main, applyOps, match, pickSlot, dayMinutes };

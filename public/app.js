@@ -40,12 +40,13 @@ const avatarHTML = (s, cls) => s.avatar ? '<img class="av ' + (cls || '') + '" s
 /* ---------- data ---------- */
 const CFG = {
   auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, admin:'',
-  required:540, daily:8, floor:'06:00', cap:'', lunch:60, workDays:[1,2,3,4], wdv:3,
+  required:540, daily:8, floor:'06:00', cap:'', lunch:60, autoOut:'14:00', autoGap:10, workDays:[1,2,3,4], wdv:3,
   oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:''
 };
 const TKEY = 'dartime-session', DKEY = 'dartime-device';
 let DEVLOCK = false, DEVOK = true;
 const devKey = () => { try { return localStorage.getItem(DKEY) || ''; } catch (e) { return ''; } };
+let BUILD = '', updateReady = false, kStats = null, kStatsAt = 0;
 let REMOTE = false, VENDOR = false, TOKEN = '', BASE = null, syncT = 0, syncing = false, lastRev = 0, pushFails = 0, serverDown = false, kioskRetry = 0;
 let DB, selId = null, tab = 'punch', view = (() => { const n = nowPH(); return {y:n.getFullYear(), m:n.getMonth()}; })();
 const C = () => DB.cfg;
@@ -116,12 +117,12 @@ async function loadKiosk() {
   clearTimeout(kioskRetry);
   const r = await api('kiosk');
   if (!r.ok || !Array.isArray(r.j.students)) {
-    serverDown = true; if (!DB) DB = normalize({students:{}, cfg:{}});
+    serverDown = true; if (!DB) DB = normalize({students:{}, cfg:{}}); setCheck('server', 'bad', 'Offline');
     setSaved('Server unreachable'); if (cam.running && !cam.enroll) setStatus(idleMsg(), 'warn');
     kioskRetry = setTimeout(() => { if (!isAdmin) loadKiosk(); }, 10000); return;
   }
   const st = {}; r.j.students.forEach(x => { st[x.id] = {id:x.id, name:x.name, faces:x.faces, days:{}}; });
-  DB = normalize({students:st, cfg:r.j.cfg}); DB.sample = false; setSaved('');
+  DB = normalize({students:st, cfg:r.j.cfg}); DB.sample = false; setSaved(''); if (r.j.stats) { kStats = r.j.stats; kStatsAt = Date.now(); } setCheck('server', 'ok', 'Online');
   if (serverDown) { serverDown = false; if (cam.running && !cam.enroll) setStatus(idleMsg()); }
   if (typeof renderAll === 'function' && $('board')) { renderSelects(); renderDerived(); }
 }
@@ -221,7 +222,14 @@ const nextSlot = d => d.out ? null : (FIELDS.find(f => !d[f]) || null);
 let mode = 'auto';
 function pickSlot(d) {
   d = d || {};
-  if (mode === 'auto') { const n = nextSlot(d); return n ? {slot:n} : {err:'Already done for today (' + f12(d.out) + ')'}; }
+  if (mode === 'auto') {
+    if (d.out) return {err:'Already done for today (' + f12(d.out) + ')', soft:true};
+    const last = [...FIELDS].reverse().find(f => d[f]), now = nowMin(), gapMin = +C().autoGap || 0;
+    if (last && gapMin > 0 && now - toMin(d[last]) < gapMin) return {err:SLOTS[last][0] + ' already recorded at ' + f12(d[last]), soft:true};
+    if (!d.in) return {slot:'in'};
+    if (!d.lo) { const ao = toMin(C().autoOut); return (ao != null && now >= ao) ? {slot:'out'} : {slot:'lo'}; }
+    return {slot:d.li ? 'out' : 'li'};
+  }
   if (d[mode]) return {err:SLOTS[mode][0] + ' is already recorded at ' + f12(d[mode])};
   if (mode === 'lo' && !d.in) return {err:'Record Time in first'};
   if (mode === 'li' && !d.lo) return {err:'Record Lunch out first'};
@@ -230,16 +238,31 @@ function pickSlot(d) {
   return {slot:mode};
 }
 const MODE_HINT = {
-  auto:'Auto records the next step for each student: Time in, Lunch out, Lunch in, then Time out.',
-  in:'Everyone recognized now is recorded as Time in. Choose Auto to go back.',
-  lo:'Everyone recognized now is recorded as Lunch out. Choose Auto to go back.',
-  li:'Everyone recognized now is recorded as Lunch in. Choose Auto to go back.',
-  out:'Everyone recognized now is recorded as Time out. Choose Auto to go back.'
+  auto:'Time in, Lunch out, Lunch in and Time out are chosen for each person by itself.',
+  in:'The next person recognized is recorded as Time in. Goes back to Auto by itself.',
+  lo:'The next person recognized is recorded as Lunch out. Goes back to Auto by itself.',
+  li:'The next person recognized is recorded as Lunch in. Goes back to Auto by itself.',
+  out:'The next person recognized is recorded as Time out. Goes back to Auto by itself.'
 };
+const MODE_NAME = {auto:'Automatic', in:'Manual: Time in', lo:'Manual: Lunch out', li:'Manual: Lunch in', out:'Manual: Time out'};
+let revertT = 0;
 function renderModes() {
   document.querySelectorAll('#modes .mode').forEach(b => { const on = b.dataset.m === mode; b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; });
-  $('modeHint').textContent = MODE_HINT[mode];
+  const manual = mode !== 'auto';
+  setText($('modeHint'), MODE_HINT[mode]); setText($('modeName'), MODE_NAME[mode]);
+  const tag = $('modeTag'); setText(tag, manual ? SLOTS[mode][0] : 'Auto'); tag.classList.toggle('manual', manual);
+  $('modeBox').classList.toggle('manual', manual);
+  const bar = $('revertBar'); bar.hidden = !manual;
+  if (manual) { bar.innerHTML = '<i style="--t:30s"></i>'; }
 }
+/* a manual choice is used once (or for 30 seconds), then Auto comes back by itself */
+function setMode(m) {
+  mode = m; clearTimeout(revertT);
+  if (m !== 'auto') revertT = setTimeout(() => setMode('auto'), 30000);
+  else showModes(false);
+  renderModes(); cam.cand = null; $('confirmBtn').hidden = true;
+}
+function showModes(open) { $('modes').hidden = !open; const b = $('modeToggle'); b.setAttribute('aria-expanded', String(open)); b.textContent = open ? 'Hide' : 'Choose manually'; }
 function dayStatus(d) {
   if (!d || !d.in) return ['Not in', ''];
   if (d.out) return ['Done', 'done'];
@@ -391,7 +414,30 @@ function renderClock() {
   h = h % 12 || 12;
   setDg('dH', String(h)); setDg('dM1', m[0]); setDg('dM2', m[1]); setDg('dS1', sc[0]); setDg('dS2', sc[1]); setDg('dAP', ap);
   setText($('greet'), hh < 12 ? 'Good morning' : hh < 18 ? 'Good afternoon' : 'Good evening');
+  setText($('roClock'), h + ':' + m + ':' + sc + ' ' + ap);
   setText($('dateLine'), n.toLocaleDateString('en', {weekday:'long', month:'long', day:'numeric', year:'numeric'}));
+}
+/* ---------- the System panel ---------- */
+function setCheck(id, st, txt) { const li = $('ck-' + id); if (!li) return; if (li.dataset.s !== st) li.dataset.s = st; setText(li.querySelector('.ck-v'), txt); }
+function countTo(el, to) {
+  if (!el) return; const from = +el.textContent || 0; if (from === to) return;
+  if (REDUCE) { el.textContent = to; return; }
+  const t0 = performance.now(); (function f(now) { const p = Math.min(1, (now - t0) / 600), e = 1 - Math.pow(1 - p, 3); el.textContent = Math.round(from + (to - from) * e); if (p < 1) requestAnimationFrame(f); })(t0);
+}
+function renderStats() {
+  let st = kStats;
+  if (!REMOTE || (isAdmin && Date.now() - kStatsAt > 12000)) {
+    const tk = keyOf(nowPH()); st = {enrolled:0, on:0, lunch:0, done:0};
+    students().forEach(s => { if (s.faces.length) st.enrolled++; const c = dayStatus(s.days[tk])[1]; if (c) st[c]++; });
+  }
+  if (!st) return;
+  countTo($('st-enrolled'), st.enrolled); countTo($('st-on'), st.on); countTo($('st-lunch'), st.lunch); countTo($('st-done'), st.done);
+}
+/* the background glow follows the time of day: sunrise gold, bright day green, warm afternoon, cool night */
+function setAmbient() {
+  const h = nowPH().getHours();
+  const [a, b] = h >= 5 && h < 9 ? ['rgba(60,210,120,.26)', 'rgba(255,190,70,.24)'] : h >= 9 && h < 15 ? ['rgba(50,230,130,.30)', 'rgba(255,215,90,.12)'] : h >= 15 && h < 18 ? ['rgba(40,190,110,.24)', 'rgba(255,165,50,.22)'] : ['rgba(30,170,140,.22)', 'rgba(90,200,220,.10)'];
+  root.style.setProperty('--amb-1', a); root.style.setProperty('--amb-2', b);
 }
 const TILE_DEF = [['on','Working','i-in'],['lunch','On lunch','i-lo'],['done','Done','i-check'],['','Not in','i-clock']];
 function renderBoard() {
@@ -537,11 +583,11 @@ function renderStudents() {
 function renderSettings() {
   const P = C();
   [['c-auto','auto'],['c-blink','blink'],['c-photos','photos'],['c-manual','manual']].forEach(([id, k]) => { $(id).checked = !!P[k]; });
-  [['c-thr','thr'],['c-gap','gap'],['c-pause','pause'],['c-req','required'],['c-daily','daily'],['c-floor','floor'],['c-cap','cap'],['c-lunch','lunch'],['c-oh','oh'],['c-supName','supName'],['c-supTitle','supTitle']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = P[k]; });
+  [['c-thr','thr'],['c-gap','gap'],['c-pause','pause'],['c-req','required'],['c-daily','daily'],['c-floor','floor'],['c-cap','cap'],['c-lunch','lunch'],['c-autoOut','autoOut'],['c-autoGap','autoGap'],['c-oh','oh'],['c-supName','supName'],['c-supTitle','supTitle']].forEach(([id, k]) => { if (document.activeElement !== $(id)) $(id).value = P[k]; });
   $('thrVal').textContent = (+P.thr).toFixed(2);
   $('c-days').innerHTML = [1,2,3,4,5,6,0].map(i => '<label><input type="checkbox" data-wd="' + i + '"' + (P.workDays.includes(i) ? ' checked' : '') + ' aria-label="' + DOWN[i].charAt(0) + DOWN[i].slice(1).toLowerCase() + '"><span>' + DOWS[i] + '</span></label>').join('');
 }
-function renderDerived() { renderBoard(); renderMonthTotals(); if (tab === 'log') renderLog(); if (tab === 'dtr') renderDTR(); }
+function renderDerived() { renderStats(); renderBoard(); renderMonthTotals(); if (tab === 'log') renderLog(); if (tab === 'dtr') renderDTR(); }
 function renderAll() { renderSelects(); renderStudents(); renderSettings(); renderDerived(); renderManual(); applyLock(); }
 
 /* ---- DARTime mark (calendar, clock and leaf from the logo) with live hands ---- */
@@ -621,6 +667,10 @@ function setTab(t, first) {
   if (!first && changed && !REDUCE) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
   if (changed && !first) window.scrollTo({top:0, behavior:'auto'});
   moveInk(first);
+  if (changed && !first) {
+    if (t !== 'punch' && (cam.stream || cam.starting) && !cam.enroll) { if (cam.stream) stopCamera(); else cam.cancel = true; cam.resume = true; }
+    else if (t === 'punch' && cam.resume) { cam.resume = false; cam.cancel = false; startCamera(); }
+  }
   if (t === 'settings') { loadDevices().catch(() => {}); fx.stagger(document.querySelector('.settings-grid')); }
   if (t === 'log') renderLog(); if (t === 'dtr') { renderDTR(); idle(() => loadXLSX().catch(() => {})); } renderMonthTotals();
 }
@@ -692,7 +742,8 @@ const cam = {video:$('cam'), stream:null, running:false, loopOn:false, pauseUnti
 function setStatus(msg, kind) { const c = $('camStatus'); if (c.textContent !== msg) c.textContent = msg; const cls = 'cam-status' + (kind ? ' ' + kind : ''); if (c.className !== cls) c.className = cls; }
 function setStage(s) { const st = $('stage'); if (st.dataset.state !== s) st.dataset.state = s; }
 function clearOverlay() { const o = $('ov'); o.getContext('2d').clearRect(0, 0, o.width, o.height); }
-function drawBox(f, kind) {
+function confPct(d) { const thr = +C().thr || .5; return Math.round(d <= .25 ? 99 : Math.max(80, 99 - (d - .25) / Math.max(.01, thr - .25) * 19)); }
+function drawBox(f, kind, label) {
   const o = $('ov'), v = cam.video; if (o.width !== v.videoWidth) { o.width = v.videoWidth; o.height = v.videoHeight; }
   const g = o.getContext('2d'); g.clearRect(0, 0, o.width, o.height);
   const x = f.box.x, y = f.box.y, w = f.box.width, h = f.box.height, c = Math.min(w, h) * .24, r = Math.min(w, h) * .08;
@@ -703,6 +754,15 @@ function drawBox(f, kind) {
   g.moveTo(x + w, y + h - c); g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h); g.lineTo(x + w - c, y + h);
   g.moveTo(x + c, y + h); g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r); g.lineTo(x, y + h - c);
   g.stroke();
+  if (label) {
+    const fs = Math.max(13, Math.round(o.width / 34)); g.font = '700 ' + fs + 'px Orbitron, Sora, sans-serif';
+    const tw = g.measureText(label).width, pad = fs * .55, bh = fs + pad * 1.2, bx = -(x + w), by = Math.max(2, y - bh - fs * .5);
+    g.save(); g.scale(-1, 1);
+    g.fillStyle = kind === 'ok' ? 'rgba(4,40,20,.82)' : 'rgba(50,30,0,.82)'; g.fillRect(bx, by, tw + pad * 2, bh);
+    g.fillStyle = kind === 'ok' ? '#5ff09a' : '#ffb340'; g.fillRect(bx, by, 3, bh);
+    g.fillStyle = '#ffffff'; g.textBaseline = 'middle'; g.fillText(label, bx + pad, by + bh / 2 + 1);
+    g.restore();
+  }
 }
 let wake = null;
 async function keepAwake(on) {
@@ -712,23 +772,32 @@ async function keepAwake(on) {
   } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && cam.running) keepAwake(true); });
+const STANDBY_AFTER = 45000;
 const idleMsg = () => serverDown ? 'Cannot reach the server. Trying again…' : anyFaces() ? 'Look straight at the camera' : 'No faces registered yet. Ask the admin.';
 async function startCamera() {
+  if (cam.stream || cam.starting) return;
+  cam.starting = true;
+  try { await startCameraInner(); } finally { cam.starting = false; }
+}
+async function startCameraInner() {
   if (cam.stream) return;
   if (REMOTE && DEVLOCK && !DEVOK) { showDevBlock(); return; }
-  setStage('loading'); setStatus('Starting camera…'); $('camStart').disabled = true;
-  const fail = (msg) => { setStage('off'); setStatus(msg, 'bad'); $('camStart').disabled = false; };
+  setStage('loading'); setStatus('Starting camera…'); $('camStart').disabled = true; setCheck('camera', 'wait', 'Starting'); setText($('phText'), 'Starting the camera…');
+  const fail = (msg) => { setStage('off'); setStatus(msg, 'bad'); $('camStart').disabled = false; $('camStart').hidden = false; setCheck('camera', 'bad', 'Blocked'); setText($('phText'), 'Tap the button to turn on the camera'); };
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { fail('This browser or address does not allow the camera. Use https.'); return; }
+  setCheck('engine', engine.ready ? 'ok' : 'wait', engine.ready ? 'Ready' : 'Loading');
   const eng = loadEngine();
-  eng.catch(() => {});
+  eng.then(() => setCheck('engine', 'ok', 'Ready'), () => setCheck('engine', 'bad', 'Not available'));
   try { cam.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}, audio:false}); }
   catch (e) { fail('Camera blocked or not found. Allow camera access and try again.'); return; }
+  if (cam.cancel) { cam.cancel = false; const keep = cam.resume; stopCamera(); cam.resume = keep; return; }
   cam.video.srcObject = cam.stream; try { await cam.video.play(); } catch (e) {}
-  $('camPh').hidden = true; $('camStart').disabled = false; $('camStop').hidden = false;
+  $('camPh').hidden = true; $('camStart').disabled = false; $('camStop').hidden = false; setCheck('camera', 'ok', 'On'); setPref('dartime-cam', '1'); showSoundChip();
   setStatus('Getting face recognition ready…');
   try { await eng; }
   catch (e) { setStatus('Face recognition could not load. Check the internet connection.', 'bad'); renderManual(); return; }
-  cam.running = true; setStage('scan'); setStatus(idleMsg()); keepAwake(true);
+  if (cam.cancel || tab !== 'punch' && !cam.enroll) { cam.cancel = false; const keep = cam.resume || tab !== 'punch'; stopCamera(); cam.resume = keep; return; }
+  cam.running = true; cam.lastFace = Date.now(); setStage('scan'); setStatus(idleMsg()); keepAwake(true);
   watchFrames(5000);
   loop();
 }
@@ -736,16 +805,18 @@ function stopCamera() {
   cam.running = false; cam.cand = null; keepAwake(false);
   if (cam.stream) cam.stream.getTracks().forEach(t => t.stop());
   cam.stream = null; cam.video.srcObject = null; clearOverlay(); hideResult(true);
-  $('camPh').hidden = false; $('camStop').hidden = true; $('confirmBtn').hidden = true;
+  $('camPh').hidden = false; $('camStart').hidden = false; $('camStop').hidden = true; $('confirmBtn').hidden = true; $('soundChip').hidden = true;
+  setText($('phText'), 'Tap the button to turn on the camera'); setCheck('camera', 'off', 'Off'); cam.resume = false;
   setStage('off'); setStatus('Camera off');
 }
 async function loop() {
   if (cam.loopOn) return; cam.loopOn = true;
   while (cam.running) {
     const t0 = Date.now();
+    if (cam.stream && cam.video.paused && !document.hidden) cam.video.play().catch(() => {});
     try { if (tab === 'punch' && !document.hidden && t0 >= cam.pauseUntil && engine.ready) await step(); }
     catch (e) { console.warn(e); setStatus('Recognition error: ' + (e.message || e), 'bad'); await sleep(1000); }
-    await sleep(Math.max(80, 150 - (Date.now() - t0)));
+    await sleep($('stage').dataset.state === 'standby' ? 650 : Math.max(80, 150 - (Date.now() - t0)));
   }
   cam.loopOn = false;
 }
@@ -754,18 +825,24 @@ async function step() {
   const faces = await detectAll();
   if (!cam.running || Date.now() < cam.pauseUntil) return;
   $('confirmBtn').hidden = true;
-  if (!faces.length) { cam.cand = null; clearOverlay(); setStage('scan'); if (!cam.enroll) setStatus(idleMsg()); else setStatus(PROMPTS[Math.min(cam.enroll.samples.length, ENROLL_N - 1)]); return; }
+  if (!faces.length) {
+    cam.cand = null; clearOverlay();
+    if (!cam.enroll && Date.now() - cam.lastFace > STANDBY_AFTER) { if ($('stage').dataset.state !== 'standby') { setStage('standby'); setText($('roState'), 'Standby'); setStatus('Standby'); } return; }
+    setStage('scan'); if (!cam.enroll) setStatus(idleMsg()); else setStatus(PROMPTS[Math.min(cam.enroll.samples.length, ENROLL_N - 1)]); return;
+  }
+  cam.lastFace = Date.now();
+  if ($('stage').dataset.state === 'standby') { const st = $('stage'); setText($('roState'), 'Live'); st.classList.remove('waking'); void st.offsetWidth; st.classList.add('waking'); }
   faces.sort((a, b) => area(b) - area(a));
   const f = faces[0];
   if (faces.length > 1 && area(faces[1]) > 0.5 * area(f)) { cam.cand = null; drawBox(f, 'warn'); setStage('warn'); setStatus('One person at a time, please', 'warn'); return; }
   if (f.box.width < cam.video.videoWidth * 0.2) { cam.cand = null; drawBox(f, 'warn'); setStage('warn'); setStatus('Please come a little closer', 'warn'); return; }
   if (cam.enroll) return enrollStep(f);
   const m = matchFace(f.desc);
-  if (!m) { cam.cand = null; drawBox(f, 'warn'); setStage('warn'); setStatus(anyFaces() ? 'Face not recognized. Ask the admin to register you.' : 'No faces registered yet. Ask the admin.', 'warn'); return; }
+  if (!m) { cam.cand = null; drawBox(f, 'warn', anyFaces() ? 'UNKNOWN' : ''); setStage('warn'); setStatus(anyFaces() ? 'Face not recognized. Ask the admin to register you.' : 'No faces registered yet. Ask the admin.', 'warn'); return; }
   const s = DB.students[m.id];
   if (cam.cand && cam.cand.id === m.id) cam.cand.hits++; else cam.cand = {id:m.id, hits:1, open:false, blinked:false};
   if (C().blink) { const e = ear(f.pts); if (e > 0.25) cam.cand.open = true; if (cam.cand.open && e < 0.2) cam.cand.blinked = true; }
-  drawBox(f, 'ok'); setStage('match');
+  drawBox(f, 'ok', s.name.toUpperCase() + '  ' + confPct(m.d) + '%'); setStage('match');
   const ready = cam.cand.hits >= 3 && (!C().blink || cam.cand.blinked);
   if (!ready) { setStatus(s.name + (C().blink && cam.cand.hits >= 3 ? ' · blink once to confirm' : ' · hold still…'), 'ok'); return; }
   cam.lastDesc = f.desc;
@@ -803,24 +880,61 @@ function snap() {
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.6);
 }
 const CHEER = {in:'Welcome! Have a productive day.', lo:'Enjoy your lunch!', li:'Welcome back! Let’s continue.', out:'Great work today. Ingat pauwi!'};
-/* info is {slot, label, time} for a punch, or {err} for a problem */
-function showResult(name, info, kind) {
-  const r = $('result'), secs = Math.max(1, +C().pause || 5);
-  r.className = 'result' + (kind === 'warn' ? ' warn' : '');
-  const ico = kind === 'warn' ? '<svg viewBox="0 0 24 24"><path class="draw" d="M12 6.5v7"/><path d="M12 17.5h.01"/></svg>' : '<svg viewBox="0 0 24 24"><path class="draw" d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  const body = kind === 'warn' ? '<div class="res-msg">' + esc(info.err) + '</div>'
-    : '<div class="res-slot"><span class="badge">' + icon('i-' + info.slot) + esc(info.label) + '</span><b>' + esc(info.time) + '</b></div><div class="res-msg">' + CHEER[info.slot] + '</div>';
-  r.innerHTML = '<div class="res"><div class="res-ico">' + ico + '</div><div class="res-name">' + esc(name || '') + '</div>' + body + '<span class="sr-only">Tap to continue</span></div><div class="res-bar"><i style="--t:' + secs + 's"></i></div>';
-  r.hidden = false; clearOverlay(); setStage(kind === 'warn' ? 'warn' : 'match'); fx.result(kind);
+const TAG = {ok:'Verified', warn:'Not recorded', info:'Already recorded'};
+const hm = min => Math.floor(min / 60) + 'h ' + pad(Math.round(min % 60)) + 'm';
+/* info is {slot, label, time} for a punch, or {err} for a problem; extra has the photo and hours */
+function showResult(name, info, kind, extra) {
+  extra = extra || {};
+  const r = $('result'), secs = Math.max(1, +C().pause || 5), k = kind === 'warn' ? 'warn' : kind === 'info' ? 'info' : 'ok';
+  const tick = k === 'ok' ? '<path class="draw" d="M5 12.5l4.5 4.5L19 7.5"/>' : k === 'info' ? '<path class="draw" d="M12 11v6"/><path d="M12 7.5h.01"/>' : '<path class="draw" d="M12 6.5v7"/><path d="M12 17.5h.01"/>';
+  const photo = extra.avatar ? '<img src="' + esc(extra.avatar) + '" alt="">' : '<span class="ini">' + esc(initials(name)) + '</span>';
+  const body = k === 'ok' ? '<div class="id-slot"><span class="badge">' + icon('i-' + info.slot) + esc(info.label) + '</span><b>' + esc(info.time) + '</b></div><div class="id-msg">' + CHEER[info.slot] + '</div>'
+    : '<div class="id-msg">' + esc(info.err) + '</div>';
+  const pct = extra.req ? Math.min(100, extra.totalMin / (extra.req * 60) * 100) : 0;
+  const stats = extra.totalMin != null && name ? '<div class="id-stats"><div><span>Today</span><b>' + hm(extra.todayMin || 0) + '</b></div><div><span>OJT progress</span><b>' + Math.floor(extra.totalMin / 60) + 'h<small>of ' + extra.req + 'h · ' + Math.floor(pct) + '%</small></b><div class="id-bar"><i style="--p:' + pct.toFixed(1) + '%"></i></div></div></div>' : '';
+  r.className = 'result';
+  r.innerHTML = '<div class="idcard ' + k + '"><div class="id-photo">' + photo + '<span class="tick"><svg viewBox="0 0 24 24">' + tick + '</svg></span></div><div class="id-main"><span class="id-tag">' + TAG[k] + '</span><div class="id-name">' + esc(name || '') + '</div>' + body + '</div>' + stats + '<div class="res-bar"><i style="--t:' + secs + 's"></i></div><span class="sr-only">Tap to continue</span></div>';
+  r.hidden = false; clearOverlay(); setStage(k === 'warn' ? 'warn' : 'match'); fx.result(k);
   clearTimeout(resultTimer); resultTimer = setTimeout(() => hideResult(), secs * 1000);
 }
+/* ---------- voice and sound (browsers allow sound only after the first tap) ---------- */
+let soundOk = false;
+const voiceOn = () => getPref('dartime-voice', 'on') === 'on';
+function showSoundChip() { $('soundChip').hidden = soundOk || !cam.stream; }
+function unlockSound() {
+  if (soundOk) return; soundOk = true; audio();
+  try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (e) {}
+  showSoundChip();
+}
+function speak(text) {
+  if (!soundOk || !voiceOn() || !window.speechSynthesis || !text) return;
+  try {
+    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.02; u.pitch = 1; u.volume = .95;
+    const v = speechSynthesis.getVoices().find(x => /^en(-|_)(PH|US|GB)/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^en/i.test(x.lang)); if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+const SAY = {in:'Good %h, %n. Time in recorded.', lo:'Lunch out, %n. Enjoy your lunch.', li:'Welcome back, %n.', out:'Time out, %n. Great work today.'};
+function sayPunch(name, slot) { const h = nowPH().getHours(); speak(SAY[slot].replace('%n', String(name || '').split(' ')[0]).replace('%h', h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening')); }
 function hideResult(quiet) {
   clearTimeout(resultTimer); const r = $('result'); if (r.hidden) return;
-  r.hidden = true; if (!quiet && cam.running) { setStage('scan'); setStatus(idleMsg()); }
+  r.hidden = true; if (!quiet && cam.running) { cam.lastFace = Date.now(); setStage('scan'); setStatus(idleMsg()); }
 }
 $('result').addEventListener('click', () => { hideResult(); cam.pauseUntil = Date.now() + 400; });
-async function refreshLock() { if (!REMOTE) return; try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; showDevBlock(); } catch (e) {} }
+async function refreshLock() {
+  if (!REMOTE) return;
+  try {
+    const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json();
+    DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; showDevBlock(); setCheck('server', 'ok', 'Online');
+    if (j.build && BUILD && j.build !== BUILD) updateReady = true;
+  } catch (e) { setCheck('server', 'bad', 'Offline'); }
+}
+function safeToUpdate() {
+  const a = document.activeElement, typing = a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
+  return updateReady && !typing && $('modal').hidden && !syncT && !syncing && !cam.enroll && $('result').hidden && (!cam.running || Date.now() - cam.lastFace > 15000);
+}
 function showDevBlock() { const b = $('devBlock'), on = REMOTE && DEVLOCK && !DEVOK; if (b) b.hidden = !on; $('camStart').disabled = on; if (on) { if (cam.stream) stopCamera(); setStatus('Locked: this device is not registered', 'bad'); } }
+const localExtra = s => { const tk = keyOf(nowPH()); return {avatar:s.avatar, todayMin:calc(s.days[tk] || {}, nowMin()).total, totalMin:totals(s).t, req:reqOf(s)}; };
 async function punchFor(id, manual, desc) {
   const s = DB.students[id]; if (!s) return;
   if (REMOTE) {
@@ -830,8 +944,11 @@ async function punchFor(id, manual, desc) {
     r = await api('punch', {json:{desc:Array.from(desc || cam.lastDesc || [], x => +x.toFixed(4)), mode, photo}});
     const j = r.j || {};
     if (r.status === 0) { cam.pauseUntil = Date.now() + 1500; showResult(s.name, {err:'Cannot reach the server. Please try again in a moment.'}, 'warn'); chime(false); cam.cand = null; return; }
-    if (j.ok) { chime(true, j.slot); showResult(j.name, {slot:j.slot, label:j.label, time:j.time}, 'ok'); setStatus(j.name + ' · ' + j.label + ' ' + j.time, 'ok'); }
-    else { chime(false); showResult(j.name || s.name, {err:j.err || 'Could not record'}, 'warn'); }
+    if (j.stats) { kStats = j.stats; kStatsAt = Date.now(); renderStats(); }
+    if (isAdmin) setTimeout(pullAdmin, 900);
+    if (j.ok) { chime(true, j.slot); showResult(j.name, {slot:j.slot, label:j.label, time:j.time}, 'ok', j); sayPunch(j.name, j.slot); setStatus(j.name + ' · ' + j.label + ' ' + j.time, 'ok'); if (mode !== 'auto') setMode('auto'); }
+    else if (j.soft) { showResult(j.name || s.name, {err:j.err}, 'info', j); setStatus((j.name || s.name) + ' · already recorded', 'ok'); }
+    else { chime(false); showResult(j.name || s.name, {err:j.err || 'Could not record'}, 'warn', j.name ? j : null); }
     cam.cand = null; return;
   }
   const k = keyOf(nowPH()), d = s.days[k] || (s.days[k] = {in:'', lo:'', li:'', out:'', note:''});
@@ -839,13 +956,13 @@ async function punchFor(id, manual, desc) {
   const gap = (+C().gap || 0) * 1000;
   if (d.ts && Date.now() - d.ts < gap) { showResult(s.name, {err:'Already punched at ' + f12([...FIELDS].reverse().map(f => d[f]).find(Boolean)) + '. Wait a moment.'}, 'warn'); chime(false); if (!FIELDS.some(f => d[f])) delete s.days[k]; return; }
   const pk = pickSlot(d);
-  if (!pk.slot) { showResult(s.name, {err:pk.err}, 'warn'); chime(false); if (!FIELDS.some(f => d[f])) delete s.days[k]; return; }
+  if (!pk.slot) { showResult(s.name, {err:pk.err}, pk.soft ? 'info' : 'warn', localExtra(s)); if (!pk.soft) chime(false); if (!FIELDS.some(f => d[f])) delete s.days[k]; return; }
   const slot = pk.slot;
   if (DB.sample && id !== 'sample') { delete DB.students.sample; DB.sample = false; }
   const t = nowHM(); d[slot] = t; d.ts = Date.now(); save();
   const photo = C().photos ? snap() : ''; if (photo) putPhoto(pkey(id, k, slot), photo);
   chime(true, slot);
-  showResult(s.name, {slot, label:SLOTS[slot][0], time:f12(t)}, 'ok');
+  showResult(s.name, {slot, label:SLOTS[slot][0], time:f12(t)}, 'ok', localExtra(s)); sayPunch(s.name, slot); if (mode !== 'auto') setMode('auto');
   setStatus(s.name + ' · ' + SLOTS[slot][0] + ' ' + f12(t), 'ok');
   cam.cand = null; renderDerived(); renderSelects();
 }
@@ -871,7 +988,7 @@ async function startEnroll(id, append) {
 }
 function enrollStep(f) {
   const e = cam.enroll, now = Date.now();
-  drawBox(f, 'ok'); setStage('match');
+  drawBox(f, 'ok', 'SAMPLE ' + Math.min(e.samples.length + 1, ENROLL_N) + '/' + ENROLL_N); setStage('match');
   if (f.score < 0.6) { setStatus('Face the camera', 'warn'); return; }
   setStatus(PROMPTS[Math.min(e.samples.length, ENROLL_N - 1)], 'ok');
   if (now - e.last < 800) return;
@@ -1021,12 +1138,14 @@ async function init() {
     document.querySelectorAll('#modes .mode').forEach((el, i) => el.style.setProperty('--n', i));
     setTimeout(() => document.body.classList.remove('intro'), 1900);
   }
-  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; } } catch (e) { REMOTE = location.protocol !== 'file:'; }
+  setAmbient(); setInterval(setAmbient, 5 * 60000);
+  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; BUILD = j.build || ''; setCheck('server', 'ok', 'Online'); } } catch (e) { REMOTE = location.protocol !== 'file:'; setCheck('server', 'bad', 'Offline'); }
+  if (!REMOTE) setCheck('server', 'ok', 'This device');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (REMOTE) await loadKiosk(); else DB = load();
   renderClock();
   if (!REMOTE) openIDB().then(() => { if (tab === 'log') renderLog(); });
-  [['c-auto','auto','bool'],['c-blink','blink','bool'],['c-photos','photos','bool'],['c-manual','manual','bool'],['c-thr','thr','num',0.2],['c-gap','gap','num',0],['c-pause','pause','num',1],['c-req','required','num',1],['c-daily','daily','num',1],['c-floor','floor','text'],['c-cap','cap','text'],['c-lunch','lunch','num',0],['c-oh','oh','text'],['c-supName','supName','text'],['c-supTitle','supTitle','text']].forEach(a => bindCfg(a[0], a[1], a[2], a[3]));
+  [['c-auto','auto','bool'],['c-blink','blink','bool'],['c-photos','photos','bool'],['c-manual','manual','bool'],['c-thr','thr','num',0.2],['c-gap','gap','num',0],['c-pause','pause','num',1],['c-req','required','num',1],['c-daily','daily','num',1],['c-floor','floor','text'],['c-cap','cap','text'],['c-lunch','lunch','num',0],['c-autoOut','autoOut','text'],['c-autoGap','autoGap','num',0],['c-oh','oh','text'],['c-supName','supName','text'],['c-supTitle','supTitle','text']].forEach(a => bindCfg(a[0], a[1], a[2], a[3]));
   $('c-days').addEventListener('change', e => { const i = +e.target.dataset.wd, set = new Set(C().workDays); e.target.checked ? set.add(i) : set.delete(i); C().workDays = Array.from(set).sort(); save(); renderDerived(); });
 
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) goTab(b.dataset.tab); });
@@ -1052,7 +1171,11 @@ async function init() {
   $('fxSeg').addEventListener('click', e => { const b = e.target.closest('[data-fx-set]'); if (b) { setPref(FX_KEY, b.dataset.fxSet); autoLite = false; applyFx(); toast(b.dataset.fxSet === 'lite' ? 'Lite effects on for this device' : b.dataset.fxSet === 'full' ? 'Full effects on for this device' : 'Effects chosen automatically'); } });
 
   $('camStart').onclick = startCamera; $('camStop').onclick = stopCamera;
-  const pickMode = b => { if (mode === b.dataset.m) return; mode = b.dataset.m; renderModes(); cam.cand = null; $('confirmBtn').hidden = true; };
+  const pickMode = b => { if (mode !== b.dataset.m) setMode(b.dataset.m); };
+  $('modeToggle').onclick = () => showModes($('modes').hidden);
+  $('soundChip').onclick = unlockSound;
+  ['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, unlockSound, {once:true, passive:true}));
+  $('voiceSw').checked = voiceOn(); $('voiceSw').onchange = e => { setPref('dartime-voice', e.target.checked ? 'on' : 'off'); if (e.target.checked) { unlockSound(); speak('Voice is on.'); } };
   document.querySelectorAll('#modes .mode').forEach(b => { b.onclick = () => pickMode(b); });
   rovingRadio($('modes'), '.mode', pickMode);
   renderModes();
@@ -1124,6 +1247,7 @@ async function init() {
   setInterval(() => { if (isAdmin && Date.now() - lastAct > 30 * 60 * 1000) doLogout('Admin logged out after 30 minutes without activity'); }, 10000);
   setInterval(pullAdmin, 10000);
   setInterval(() => { if (REMOTE && !isAdmin && !cam.enroll) loadKiosk(); refreshLock(); }, 60000);
+  setInterval(() => { if (safeToUpdate()) location.reload(); }, 5000);
 
   if (REMOTE) await restoreSession();
   showDevBlock();
@@ -1132,13 +1256,20 @@ async function init() {
   setInterval(() => {
     renderClock();
     if (keyOf(nowPH()) !== lastDay) { lastDay = keyOf(nowPH()); renderAll(); }
-    else if (++tick % 30 === 0) { if (isAdmin) renderBoard(); if (tab === 'log') renderProg(); }
+    else if (++tick % 30 === 0) { if (isAdmin) { renderBoard(); renderStats(); } if (tab === 'log') renderProg(); }
   }, 1000);
   watchFrames(2500);
-  /* office tablet: get face recognition ready in the background and start the camera if it was allowed before */
+  /* hands-free: the camera starts by itself wherever it was allowed before (and always on the registered office tablet) */
   const kiosk = REMOTE && !!devKey();
   if (kiosk || FINE) idle(warmEngine);
-  if (kiosk && !(DEVLOCK && !DEVOK)) { try { const p = await navigator.permissions.query({name:'camera'}); if (p.state === 'granted') startCamera(); } catch (e) {} }
+  autoStartCamera(kiosk);
+}
+async function autoStartCamera(kiosk) {
+  if (cam.stream || (REMOTE && DEVLOCK && !DEVOK)) return;
+  let state = 'unknown'; try { state = (await navigator.permissions.query({name:'camera'})).state; } catch (e) {}
+  if (state === 'denied') { setCheck('camera', 'bad', 'Blocked'); setText($('phText'), 'The camera is blocked. Allow it in the browser settings, then tap the button.'); return; }
+  if (state === 'granted' || kiosk || (state === 'unknown' && getPref('dartime-cam', '') === '1')) { startCamera(); return; }
+  setText($('phText'), 'Tap once to turn on the camera. After that it starts by itself.');
 }
 window.addEventListener('unhandledrejection', e => { console.warn('DARTime:', e.reason && e.reason.message || e.reason); e.preventDefault(); });
 init();

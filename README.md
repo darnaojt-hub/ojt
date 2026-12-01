@@ -43,7 +43,11 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 - Design: colors come from the DARTime logo and the DAR Batangas seal (forest and seal green with logo gold). DARTime uses one dark theme on every device.
 - Motion is built in (CSS and the Web Animations API), with no animation library. Slower tablets switch to Lite effects automatically (no blur or moving background) so the camera stays smooth; you can also pick Full or Lite in Settings → This device. Motion is turned down when the device is set to reduce motion.
 - The page is split into `index.html`, `app.css` and `app.js`. The server gzips them and the app caches them, so the kiosk opens fast. The Excel library only loads when the DTR tab is opened.
-- On a registered kiosk device that already allowed the camera, the camera starts by itself and the screen stays awake while it runs.
+- Hands-free kiosk: the camera starts by itself (always on the registered office tablet, and on any device that allowed the camera once), the screen stays awake, and after 45 seconds with nobody in front of it the scanner goes to standby and scans more slowly until a face appears.
+- Auto picks the punch type for each person. After the "Auto records Time out after" time (default 2:00 PM) someone who never went out for lunch gets Time out, and someone seen again within the set minutes (default 10) is told they are already recorded. A manual choice is used once, or for 30 seconds, then Auto comes back by itself. Both rules are in Settings → Face punching.
+- The result card shows the photo, what was recorded, hours today and OJT progress. It can also speak the result (Settings → This device), after the first tap on the screen.
+- Open kiosks update themselves: when a new version is deployed, they reload by themselves the next time nobody is using them.
+- The design is a dark HUD in DAR green and gold, and its glow follows the time of day.
 - Face models load from the internet (jsDelivr) when the page opens. For offline use run `sh download-models.sh` (or `download-models.ps1` on Windows) and redeploy.
 - The camera needs `https://` or `localhost`.
 - Faces are biometric data. Get each student's consent (Data Privacy Act, RA 10173) and delete them when the OJT ends.

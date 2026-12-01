@@ -25,8 +25,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="app.css?v=3.1.1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="app.css?v=4.0.0">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -69,16 +69,16 @@
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></symbol>
   <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v7.5a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 15a1.6 1.6 0 0 1 2.6-1.8L8 15.5"/></symbol>
   <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15zM5 19c3-5 6-8 10-10"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
   <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 4v4M12 16v4M4 12h4M16 12h4M6.3 6.3l2.2 2.2M15.5 15.5l2.2 2.2M6.3 17.7l2.2-2.2M15.5 8.5l2.2-2.2"/></symbol>
 </svg>
 
 <div class="bgfx no-print" aria-hidden="true">
   <i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i>
-  <svg class="fields" viewBox="0 0 1200 320" preserveAspectRatio="none"><g fill="none" stroke="currentColor" stroke-width="1.4"><path d="M600 0L-200 320M600 0L0 320M600 0L200 320M600 0L400 320M600 0L600 320M600 0L800 320M600 0L1000 320M600 0L1200 320M600 0L1400 320"/><path d="M-200 90H1400M-200 160H1400M-200 240H1400" opacity=".6"/></g></svg>
-  <i class="leaf l1"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"/></svg></i>
-  <i class="leaf l2"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"/></svg></i>
-  <i class="leaf l3"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"/></svg></i>
-  <i class="leaf l4"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15z"/></svg></i>
+  <div class="floor"><i></i></div>
+  <i class="mote m1"></i><i class="mote m2"></i><i class="mote m3"></i><i class="mote m4"></i><i class="mote m5"></i><i class="mote m6"></i>
+  <i class="leaf l1"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15zM5 19c3-5 6-8 10-10"/></svg></i>
+  <i class="leaf l3"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-14 15-15-1 10-7 15-15 15zM5 19c3-5 6-8 10-10"/></svg></i>
 </div>
 
 <a class="skip no-print" href="#main">Skip to content</a>
@@ -107,49 +107,68 @@
     <section class="view" id="view-punch" aria-label="Punch">
       <div class="kiosk">
         <div class="k-info">
-          <div class="greet"><span class="hello" id="greet">Welcome</span><span class="tz"><svg class="i"><use href="#i-clock"/></svg>Philippine Time · GMT+8</span></div>
-          <div class="timerow">
-            <div class="clk" id="clk" aria-hidden="true"></div>
-            <div class="digital" id="clock" role="timer" aria-label="Current time in the Philippines">
-              <div class="d-main"><span class="dg" id="dH"></span><span class="colon">:</span><span class="dg" id="dM1"></span><span class="dg" id="dM2"></span></div>
-              <div class="d-side"><span class="ap" id="dAP"></span><span class="sec"><span class="dg" id="dS1"></span><span class="dg" id="dS2"></span></span></div>
+          <div class="glass hud chrono">
+            <div class="hud-h"><span class="led"></span><span class="hl">Chrono</span><span class="hud-line"></span><span class="hud-tag" id="greet">Welcome</span></div>
+            <div class="timerow">
+              <div class="digital" id="clock" role="timer" aria-label="Current time in the Philippines">
+                <div class="d-main"><span class="dg" id="dH"></span><span class="colon">:</span><span class="dg" id="dM1"></span><span class="dg" id="dM2"></span></div>
+                <div class="d-side"><span class="ap" id="dAP"></span><span class="sec"><span class="dg" id="dS1"></span><span class="dg" id="dS2"></span></span></div>
+              </div>
+              <div class="clk" id="clk" aria-hidden="true"></div>
+            </div>
+            <div class="date-row"><span class="date" id="dateLine"></span><span class="tz">GMT+8</span></div>
+          </div>
+          <div class="glass hud sys">
+            <div class="hud-h"><span class="led"></span><span class="hl">System</span><span class="hud-line"></span></div>
+            <ul class="checks" aria-label="System status">
+              <li id="ck-server" data-s="wait"><span class="dot"></span><span class="ck-l">Server</span><span class="ck-v">Connecting…</span></li>
+              <li id="ck-camera" data-s="off"><span class="dot"></span><span class="ck-l">Camera</span><span class="ck-v">Off</span></li>
+              <li id="ck-engine" data-s="off"><span class="dot"></span><span class="ck-l">Face recognition</span><span class="ck-v">Waiting</span></li>
+            </ul>
+            <div class="stats" aria-label="Today">
+              <div><b id="st-enrolled">0</b><span>Enrolled</span></div>
+              <div class="on"><b id="st-on">0</b><span>On duty</span></div>
+              <div class="lunch"><b id="st-lunch">0</b><span>On lunch</span></div>
+              <div class="done"><b id="st-done">0</b><span>Done</span></div>
             </div>
           </div>
-          <div class="date" id="dateLine"></div>
-          <ol class="steps" aria-label="How to punch">
-            <li><b>1</b><span>Choose what you are recording</span></li>
-            <li><b>2</b><span>Look straight at the camera</span></li>
-            <li><b>3</b><span>Wait for the green check</span></li>
-          </ol>
-          <div class="modes" id="modes" role="radiogroup" aria-label="What are you recording?">
-            <button class="mode" type="button" role="radio" data-m="auto" aria-checked="true"><span class="m-ico"><svg class="i"><use href="#i-auto"/></svg></span><span class="m-txt"><span class="m-t">Auto</span><small>Next step for me</small></span><svg class="i m-ok" aria-hidden="true"><use href="#i-check"/></svg></button>
-            <button class="mode" type="button" role="radio" data-m="in" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-in"/></svg></span><span class="m-txt"><span class="m-t">Time in</span><small>Morning arrival</small></span><svg class="i m-ok" aria-hidden="true"><use href="#i-check"/></svg></button>
-            <button class="mode" type="button" role="radio" data-m="lo" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-lo"/></svg></span><span class="m-txt"><span class="m-t">Lunch out</span><small>Leaving for lunch</small></span><svg class="i m-ok" aria-hidden="true"><use href="#i-check"/></svg></button>
-            <button class="mode" type="button" role="radio" data-m="li" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-li"/></svg></span><span class="m-txt"><span class="m-t">Lunch in</span><small>Back from lunch</small></span><svg class="i m-ok" aria-hidden="true"><use href="#i-check"/></svg></button>
-            <button class="mode" type="button" role="radio" data-m="out" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-out"/></svg></span><span class="m-txt"><span class="m-t">Time out</span><small>End of the day</small></span><svg class="i m-ok" aria-hidden="true"><use href="#i-check"/></svg></button>
+          <div class="glass hud modebox" id="modeBox">
+            <div class="hud-h"><span class="led"></span><span class="hl">Punch type</span><span class="hud-line"></span><button class="link mini" id="modeToggle" type="button" aria-expanded="false" aria-controls="modes">Choose manually</button></div>
+            <div class="auto-row"><span class="auto-ico"><svg class="i"><use href="#i-auto"/></svg></span><div><b id="modeName">Automatic</b><small id="modeHint"></small></div></div>
+            <div class="revert" id="revertBar" hidden><i></i></div>
+            <div class="modes" id="modes" role="radiogroup" aria-label="Punch type" hidden>
+              <button class="mode" type="button" role="radio" data-m="auto" aria-checked="true"><span class="m-ico"><svg class="i"><use href="#i-auto"/></svg></span><span class="m-t">Auto</span></button>
+              <button class="mode" type="button" role="radio" data-m="in" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-in"/></svg></span><span class="m-t">Time in</span></button>
+              <button class="mode" type="button" role="radio" data-m="lo" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-lo"/></svg></span><span class="m-t">Lunch out</span></button>
+              <button class="mode" type="button" role="radio" data-m="li" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-li"/></svg></span><span class="m-t">Lunch in</span></button>
+              <button class="mode" type="button" role="radio" data-m="out" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-out"/></svg></span><span class="m-t">Time out</span></button>
+            </div>
           </div>
-          <p class="modehint" id="modeHint" aria-live="polite"></p>
         </div>
 
-        <div class="glass k-cam">
-          <div class="cam-head">
-            <div><h2 id="camTitle">Face the camera</h2><p class="sub">Stand about an arm’s length away, one person at a time</p></div>
-            <button class="iconbtn" id="camStop" type="button" hidden aria-label="Stop camera" title="Stop camera"><svg class="i"><use href="#i-camera-off"/></svg></button>
-          </div>
+        <div class="glass hud k-cam">
+          <div class="hud-h"><span class="led"></span><span class="hl">Face scanner</span><span class="hud-line"></span><span class="hud-tag" id="modeTag">Auto</span><button class="iconbtn sm" id="camStop" type="button" hidden aria-label="Stop camera" title="Stop camera"><svg class="i"><use href="#i-camera-off"/></svg></button></div>
           <div class="stage" id="stage" data-state="off">
             <video id="cam" playsinline muted autoplay></video>
             <canvas id="ov"></canvas>
-            <svg class="guide" viewBox="0 0 400 300" aria-hidden="true"><ellipse cx="200" cy="140" rx="74" ry="96" pathLength="100"/></svg>
+            <div class="hud-grid" aria-hidden="true"></div>
+            <svg class="guide" viewBox="0 0 400 300" aria-hidden="true"><g class="rings"><circle class="r1" cx="200" cy="140" r="116"/><circle class="r2" cx="200" cy="140" r="130"/></g><ellipse cx="200" cy="140" rx="74" ry="96"/></svg>
+            <div class="corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
             <div class="scan" id="scan"></div>
+            <div class="readout tl" aria-hidden="true"><span class="rec"></span><span id="roState">Live</span></div>
+            <div class="readout tr" aria-hidden="true" id="roClock"></div>
+            <div class="standby" aria-hidden="true"><span class="sb-ring"><svg class="i"><use href="#i-scan"/></svg></span><b>Standby</b><span>Step in front of the camera</span></div>
             <div class="ph" id="camPh">
               <span class="ph-ring"><svg class="i"><use href="#i-camera"/></svg></span>
-              <p>Turn on the camera to start punching</p>
+              <p id="phText">Starting the camera…</p>
               <button class="btn btn-primary btn-lg" id="camStart" type="button"><svg class="i"><use href="#i-camera"/></svg>Start camera</button>
             </div>
             <div class="cam-status" id="camStatus" role="status" aria-live="polite">Camera off</div>
             <div class="result" id="result" hidden role="alert" aria-live="assertive"></div>
             <div class="devblock" id="devBlock" hidden><span class="ph-ring warn"><svg class="i"><use href="#i-lock"/></svg></span><b>This device is locked</b><p>Punching only works on the registered office tablet. Please use the office tablet.</p></div>
           </div>
+          <button class="soundchip" id="soundChip" type="button" hidden><svg class="i"><use href="#i-sound"/></svg>Tap anywhere to turn on sound</button>
+          <p class="cam-hint"><svg class="i"><use href="#i-auto"/></svg>Just look at the camera. Everything else happens automatically.</p>
           <button class="btn btn-primary btn-lg btn-block" id="confirmBtn" type="button" hidden></button>
           <div class="enrollbar" id="enrollBar" hidden></div>
         </div>
@@ -270,6 +289,8 @@
           <div class="form two">
             <div class="field"><label for="c-gap">Seconds before the same person can punch again</label><input id="c-gap" type="number" min="0" max="600" step="5" inputmode="numeric"></div>
             <div class="field"><label for="c-pause">Seconds the result stays on screen</label><input id="c-pause" type="number" min="1" max="30" step="1" inputmode="numeric"></div>
+            <div class="field"><label for="c-autoOut">Auto records Time out after</label><input id="c-autoOut" type="time"><small>For someone who never went out for lunch. Clear to turn off.</small></div>
+            <div class="field"><label for="c-autoGap">Minutes before Auto records the next step</label><input id="c-autoGap" type="number" min="0" max="180" step="1" inputmode="numeric"><small>So someone walking past the tablet is not punched again. 0 turns it off.</small></div>
           </div>
         </div>
         <div class="glass card">
@@ -293,7 +314,8 @@
         </div>
         <div class="glass card">
           <div class="card-h"><h2><svg class="i"><use href="#i-sparkles"/></svg>This device</h2></div>
-          <p class="muted">This choice is saved only on this phone, tablet or computer.</p>
+          <p class="muted">These choices are saved only on this phone, tablet or computer.</p>
+          <label class="switch"><input type="checkbox" id="voiceSw"><span class="sw" aria-hidden="true"></span><span>Speak the result out loud <small>Says the name and what was recorded, after the first tap on the screen.</small></span></label>
           <div class="field"><span class="lbl" id="fxLbl">Motion and effects</span>
             <div class="seg" role="radiogroup" aria-labelledby="fxLbl" id="fxSeg">
               <button type="button" role="radio" data-fx-set="auto">Automatic</button><button type="button" role="radio" data-fx-set="full">Full</button><button type="button" role="radio" data-fx-set="lite">Lite</button>
@@ -330,6 +352,6 @@
 
 <div class="modal" id="modal" hidden><div class="box" id="modalBox" role="dialog" aria-modal="true"></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="app.js?v=3.1.1" defer></script>
+<script src="app.js?v=4.0.0" defer></script>
 </body>
 </html>
