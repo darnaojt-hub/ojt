@@ -518,10 +518,6 @@ table.stu td.c-req{width:7.5em}table.stu td.c-end{width:10.5em}
 @keyframes toastin{from{opacity:0;transform:translateY(14px) scale(.96)}}
 @keyframes toastout{to{opacity:0;transform:translateY(8px) scale(.97)}}
 
-/* ---------- footer ---------- */
-.foot{display:flex;align-items:center;gap:16px;flex-wrap:wrap;color:var(--text-2);font-size:14px;line-height:1.5;padding:22px 4px 4px;margin-top:clamp(26px,4vw,40px);border-top:1px solid var(--border)}
-.foot b{color:var(--text)}
-.foot-logo{width:120px;height:auto;display:block}
 
 /* ---------- entrances (CSS only; skipped for reduced motion) ---------- */
 .view.enter{animation:viewin var(--d-4) var(--ease-out)}
@@ -619,7 +615,6 @@ table.stu td.c-req{width:7.5em}table.stu td.c-end{width:10.5em}
   .dtr-pair .sheet + .sheet{display:none}
   .dtr-pair{min-width:0}
   .sheet{zoom:var(--fit,1)}
-  .foot{justify-content:center;text-align:center}
 }
 @media (max-width:900px){
   /* month log: each day becomes a card */
@@ -706,7 +701,7 @@ table.stu td.c-req{width:7.5em}table.stu td.c-end{width:10.5em}
   :root,[data-theme]{color-scheme:light!important}
   html,body{background:#fff!important}
   body{color:#000}
-  .bgfx,.no-print,.nav,.foot,.toasts,.modal,#view-punch,#view-log,#view-students,#view-settings{display:none!important}
+  .bgfx,.no-print,.nav,.toasts,.modal,#view-punch,#view-log,#view-students,#view-settings{display:none!important}
   .app{padding:0!important;max-width:none}
   main{margin:0}
   .glass,.card{background:none!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
