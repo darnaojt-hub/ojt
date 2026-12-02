@@ -381,6 +381,7 @@ function applyLock() {
   if (typeof renderManual === 'function') renderManual();
   document.querySelectorAll('#logBody input, #logBody .x').forEach(el => { el.disabled = !isAdmin; });
   requestAnimationFrame(() => moveInk(true));
+  if (typeof renderLockCheck === 'function') renderLockCheck();
 }
 
 /* ---------- effects (saved on this device only); DARTime is dark only ---------- */
@@ -388,9 +389,11 @@ const FX_KEY = 'dartime-fx';
 const getPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 let autoLite = false;
+/* a device that proves slow switches to Lite by itself, and remembers it */
+function goLite() { if (getPref(FX_KEY, 'auto') !== 'auto' || isLite()) return; autoLite = true; setPref('dartime-autolite', '1'); applyFx(); }
 function applyFx() {
-  const pref = getPref(FX_KEY, 'auto'), n = navigator;
-  const weak = (n.hardwareConcurrency && n.hardwareConcurrency <= 4) || (n.deviceMemory && n.deviceMemory <= 3) || (n.connection && n.connection.saveData);
+  const pref = getPref(FX_KEY, 'auto'), n = navigator, mem = n.deviceMemory || 0, cores = n.hardwareConcurrency || 0, touch = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  const weak = (cores && cores <= 4) || (mem && mem <= 2) || (touch && ((mem && mem <= 4) || (cores && cores <= 6))) || (n.connection && n.connection.saveData) || getPref('dartime-autolite', '') === '1';
   root.classList.toggle('lite', pref === 'lite' || (pref === 'auto' && (weak || autoLite)));
   document.querySelectorAll('#fxSeg [data-fx-set]').forEach(x => x.setAttribute('aria-checked', String(x.dataset.fxSet === pref)));
   if (clock3d) clock3d.update();
@@ -402,7 +405,7 @@ function watchFrames(ms) {
   (function f(now) {
     const dt = now - last; last = now; if (!document.hidden) { n++; if (dt > 40) slow++; }
     if (now < end) requestAnimationFrame(f);
-    else if (n > 20 && slow / n > 0.35) { autoLite = true; applyFx(); }
+    else if (n > 20 && slow / n > 0.2) goLite();
   })(last);
 }
 
@@ -605,11 +608,12 @@ mountMarks(); setInterval(tickMarks, 15000);
 const clock3d = (() => {
   const host = $('clk'); if (!host) return null;
   let h = '<div class="clk-tilt"><div class="clk-spin" id="clkSpin"><div class="clk-body"><div class="back"></div>';
-  for (let i = -4; i <= 4; i++) h += '<i class="rim" style="--z:' + i + '"></i>';
-  h += '<div class="face"><div class="bn">DARTIME</div><div class="bz">GMT+8</div>';
+  [-4, -1.4, 1.4, 4].forEach(z => { h += '<i class="rim" style="--z:' + z + '"></i>'; });
+  /* the dial (ticks and numbers) is one flat layer, drawn once; only the hands move */
+  h += '<div class="face"><div class="dial"><div class="bn">DARTIME</div><div class="bz">GMT+8</div>';
   for (let i = 0; i < 60; i++) h += '<b class="tk' + (i % 5 ? '' : ' mj') + '" style="--a:' + (i * 6) + 'deg"></b>';
   for (let n = 1; n <= 12; n++) h += '<span class="num" style="--x:' + (50 + 35 * Math.sin(n * Math.PI / 6)).toFixed(2) + '%;--y:' + (50 - 35 * Math.cos(n * Math.PI / 6)).toFixed(2) + '%">' + n + '</span>';
-  h += '<div class="hand hr"><u class="sh"></u><u class="bd"></u></div><div class="hand mn"><u class="sh"></u><u class="bd"></u></div><div class="hand sc"><u class="sh"></u><u class="bd"></u><u class="bd tail"></u></div><div class="hub"></div></div><div class="glare"></div></div></div></div>';
+  h += '</div><div class="hand hr"><u class="sh"></u><u class="bd"></u></div><div class="hand mn"><u class="sh"></u><u class="bd"></u></div><div class="hand sc"><u class="sh"></u><u class="bd"></u><u class="bd tail"></u></div><div class="hub"></div></div><div class="glare"></div></div></div></div>';
   host.innerHTML = h;
   const hands = host.querySelectorAll('.hand');
   function sync() {
@@ -710,7 +714,7 @@ async function warmEngine() {
     await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(c);
   } catch (e) {}
 }
-const detSize = () => isLite() ? 256 : 320;
+const detSize = () => isLite() ? 224 : 320;
 async function detectAll() {
   const v = cam.video; if (v.readyState < 2 || !v.videoWidth) return [];
   const opts = new faceapi.TinyFaceDetectorOptions({inputSize:detSize(), scoreThreshold:0.5});
@@ -788,7 +792,7 @@ async function startCameraInner() {
   setCheck('engine', engine.ready ? 'ok' : 'wait', engine.ready ? 'Ready' : 'Loading');
   const eng = loadEngine();
   eng.then(() => setCheck('engine', 'ok', 'Ready'), () => setCheck('engine', 'bad', 'Not available'));
-  try { cam.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}}, audio:false}); }
+  try { cam.stream = await navigator.mediaDevices.getUserMedia({video:isLite() ? {facingMode:'user', width:{ideal:480}, height:{ideal:360}, frameRate:{ideal:15, max:20}} : {facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:24, max:30}}, audio:false}); }
   catch (e) { fail('Camera blocked or not found. Allow camera access and try again.'); return; }
   if (cam.cancel) { cam.cancel = false; const keep = cam.resume; stopCamera(); cam.resume = keep; return; }
   cam.video.srcObject = cam.stream; try { await cam.video.play(); } catch (e) {}
@@ -816,7 +820,9 @@ async function loop() {
     if (cam.stream && cam.video.paused && !document.hidden) cam.video.play().catch(() => {});
     try { if (tab === 'punch' && !document.hidden && t0 >= cam.pauseUntil && engine.ready) await step(); }
     catch (e) { console.warn(e); setStatus('Recognition error: ' + (e.message || e), 'bad'); await sleep(1000); }
-    await sleep($('stage').dataset.state === 'standby' ? 650 : Math.max(80, 150 - (Date.now() - t0)));
+    const busy = Date.now() - t0, lite = isLite();
+    if (busy > 30) { cam.detEma = cam.detEma ? cam.detEma * .8 + busy * .2 : busy; cam.slowN = cam.detEma > 260 ? (cam.slowN || 0) + 1 : 0; if (cam.slowN > 8) goLite(); }
+    await sleep($('stage').dataset.state === 'standby' ? (lite ? 1000 : 650) : Math.max(lite ? 200 : 110, busy * (lite ? 1.2 : .8)));
   }
   cam.loopOn = false;
 }
@@ -933,7 +939,44 @@ function safeToUpdate() {
   const a = document.activeElement, typing = a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
   return updateReady && !typing && $('modal').hidden && !syncT && !syncing && !cam.enroll && $('result').hidden && (!cam.running || Date.now() - cam.lastFace > 15000);
 }
-function showDevBlock() { const b = $('devBlock'), on = REMOTE && DEVLOCK && !DEVOK; if (b) b.hidden = !on; $('camStart').disabled = on; if (on) { if (cam.stream) stopCamera(); setStatus('Locked: this device is not registered', 'bad'); } }
+function renderLockCheck() {
+  if (!REMOTE) setCheck('lock', 'off', 'Not used');
+  else if (!DEVLOCK) setCheck('lock', 'off', 'Off');
+  else if (DEVOK) setCheck('lock', 'ok', 'This device');
+  else setCheck('lock', 'bad', 'Locked');
+  const q = $('lockHereQuick'); if (q) q.hidden = !(isAdmin && REMOTE && !DEVLOCK);
+}
+function deviceName() {
+  const u = navigator.userAgent || '';
+  if (/iPad|Macintosh/.test(u) && navigator.maxTouchPoints > 1) return 'iPad';
+  if (/Android/.test(u)) return /Mobile/.test(u) ? 'Android phone' : 'Android tablet';
+  if (/iPhone/.test(u)) return 'iPhone';
+  if (/Windows/.test(u)) return 'Windows computer';
+  if (/Mac/.test(u)) return 'Mac';
+  return 'This device';
+}
+async function lockHere() {
+  if (!REMOTE) return;
+  if (!isAdmin && !await askLogin()) return;
+  const name = deviceName();
+  openModal('<h2>Lock punching to this device?</h2><p class="lead">After this, only this ' + esc(name) + ' can punch. Every other phone or computer sees a locked camera, and the server refuses its punches. Do this on the office tablet.</p><div class="row"><button class="btn btn-primary" type="button" id="lhYes">' + icon('i-lock') + 'Lock to this device</button><button class="btn btn-quiet" type="button" id="lhNo">Cancel</button></div>');
+  $('lhNo').onclick = closeModal;
+  $('lhYes').onclick = async () => {
+    $('lhYes').disabled = true;
+    const d = await api('admin/devices');
+    if (!d.ok) { closeModal(); toast(d.j.err, 'bad'); return; }
+    if (!d.j.thisOk) {
+      const r = await api('admin/device', {json:{name}});
+      if (!r.ok) { closeModal(); toast(r.j.err || 'Could not register this device', 'bad'); return; }
+      try { localStorage.setItem(DKEY, r.j.key); } catch (e) { closeModal(); toast('This browser blocked saving the device key', 'bad'); return; }
+    }
+    const l = await api('admin/devlock', {json:{on:true}});
+    closeModal();
+    if (!l.ok) { toast(l.j.err || 'Could not turn on the lock', 'bad'); return; }
+    DEVLOCK = true; DEVOK = true; await loadDevices(); renderLockCheck(); showDevBlock(); toast('Punching is now locked to this ' + name);
+  };
+}
+function showDevBlock() { const b = $('devBlock'), on = REMOTE && DEVLOCK && !DEVOK; if (b) b.hidden = !on; $('camStart').disabled = on; renderLockCheck(); if (on) { if (cam.stream) stopCamera(); setCheck('camera', 'bad', 'Locked'); setStatus('Locked: this device is not registered', 'bad'); } }
 const localExtra = s => { const tk = keyOf(nowPH()); return {avatar:s.avatar, todayMin:calc(s.days[tk] || {}, nowMin()).total, totalMin:totals(s).t, req:reqOf(s)}; };
 async function punchFor(id, manual, desc) {
   const s = DB.students[id]; if (!s) return;
@@ -1132,7 +1175,7 @@ function rovingRadio(group, sel, onPick) {
 }
 async function init() {
   root.dataset.theme = 'dark'; applyFx();
-  if (!REDUCE) {
+  if (!REDUCE && !isLite()) {
     document.body.classList.add('intro');
     document.querySelectorAll('.k-info > *').forEach((el, i) => el.style.setProperty('--n', i));
     document.querySelectorAll('#modes .mode').forEach((el, i) => el.style.setProperty('--n', i));
@@ -1164,11 +1207,12 @@ async function init() {
     try { localStorage.setItem(DKEY, r.j.key); } catch (e) { toast('This browser blocked saving the device key', 'bad'); return; }
     $('devName').value = ''; toast('This device is registered'); await loadDevices();
   };
+  $('lockHere').onclick = lockHere; $('lockHereQuick').onclick = lockHere;
   $('devLock').onchange = async e => { const r = await api('admin/devlock', {json:{on:e.target.checked}}); if (!r.ok) { toast(r.j.err || 'Could not change the lock', 'bad'); } await loadDevices(); toast(DEVLOCK ? 'Lock is on' : 'Lock is off'); };
   $('devList').onclick = async e => { const b = e.target.closest('button[data-dev]'); if (!b) return; const r = await api('admin/device/delete', {json:{id:b.dataset.dev}}); if (r.ok) { toast('Device removed'); await loadDevices(); } };
   $('logUnlock').onclick = askLogin;
   $('lockBtn').onclick = () => { if (isAdmin) doLogout(); else askLogin(); };
-  $('fxSeg').addEventListener('click', e => { const b = e.target.closest('[data-fx-set]'); if (b) { setPref(FX_KEY, b.dataset.fxSet); autoLite = false; applyFx(); toast(b.dataset.fxSet === 'lite' ? 'Lite effects on for this device' : b.dataset.fxSet === 'full' ? 'Full effects on for this device' : 'Effects chosen automatically'); } });
+  $('fxSeg').addEventListener('click', e => { const b = e.target.closest('[data-fx-set]'); if (b) { setPref(FX_KEY, b.dataset.fxSet); autoLite = false; if (b.dataset.fxSet === 'auto') setPref('dartime-autolite', ''); applyFx(); toast(b.dataset.fxSet === 'lite' ? 'Lite effects on for this device' : b.dataset.fxSet === 'full' ? 'Full effects on for this device' : 'Effects chosen automatically'); } });
 
   $('camStart').onclick = startCamera; $('camStop').onclick = stopCamera;
   const pickMode = b => { if (mode !== b.dataset.m) setMode(b.dataset.m); };
@@ -1259,6 +1303,7 @@ async function init() {
     else if (++tick % 30 === 0) { if (isAdmin) { renderBoard(); renderStats(); } if (tab === 'log') renderProg(); }
   }, 1000);
   watchFrames(2500);
+  setInterval(() => { if (!document.hidden && tab === 'punch') watchFrames(2500); }, 30000);
   /* hands-free: the camera starts by itself wherever it was allowed before (and always on the registered office tablet) */
   const kiosk = REMOTE && !!devKey();
   if (kiosk || FINE) idle(warmEngine);

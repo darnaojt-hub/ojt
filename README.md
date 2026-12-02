@@ -41,7 +41,7 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 ## Notes
 
 - Design: colors come from the DARTime logo and the DAR Batangas seal (forest and seal green with logo gold). DARTime uses one dark theme on every device.
-- Motion is built in (CSS and the Web Animations API), with no animation library. Slower tablets switch to Lite effects automatically (no blur or moving background) so the camera stays smooth; you can also pick Full or Lite in Settings → This device. Motion is turned down when the device is set to reduce motion.
+- Motion is built in (CSS and the Web Animations API), with no animation library. Phones and tablets with little memory or few cores start in Lite (no moving background, no 3D clock, no glow animations, smaller camera, slower face scan), and any device that stutters switches to Lite by itself and remembers it. You can also pick Full or Lite in Settings → This device. Motion is turned down when the device is set to reduce motion.
 - The page is split into `index.html`, `app.css` and `app.js`. The server gzips them and the app caches them, so the kiosk opens fast. The Excel library only loads when the DTR tab is opened.
 - Hands-free kiosk: the camera starts by itself (always on the registered office tablet, and on any device that allowed the camera once), the screen stays awake, and after 45 seconds with nobody in front of it the scanner goes to standby and scans more slowly until a face appears.
 - Auto picks the punch type for each person. After the "Auto records Time out after" time (default 2:00 PM) someone who never went out for lunch gets Time out, and someone seen again within the set minutes (default 10) is told they are already recorded. A manual choice is used once, or for 30 seconds, then Auto comes back by itself. Both rules are in Settings → Face punching.
@@ -57,4 +57,4 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 ## Kiosk lock and install as an app
 
 - **Install:** open the site on the office tablet in Chrome and use Install app / Add to Home Screen. It opens full screen like a normal app.
-- **Lock to the office tablet:** log in as admin, open Settings, Kiosk devices, tap Register this device on the tablet, then turn on "Only registered devices can punch". Any other phone or computer sees a locked camera and the server refuses its punches.
+- **Lock to the office tablet:** open DARTime on the office tablet, log in as admin, and tap **Lock punching to this device** (on the Punch screen under System, or in Settings → Kiosk devices). After that only that tablet can punch. Any other phone or computer sees a locked camera, gets no face data, and the server refuses its punches.
