@@ -8,7 +8,7 @@ Students, faces, punches and punch photos are saved on the **server**, so they a
 
 ## Visitors and admin
 
-- **Visitors** see only the Punch screen: five option boxes (Auto, Time in, Lunch out, Lunch in, Time out), the camera, and after a punch only their own name and what was recorded. They cannot see the student list, hours or other records.
+- **Visitors** see only the Punch screen: four punch-type boxes (Time in, Lunch out, Lunch in, Time out), the camera, and after a punch only their own name and what was recorded. They cannot see the student list, hours or other records.
 - **Admin** uses the *Admin login* button. The admin registers students (details and 3–5 face photos), sees today's board, the month log, the DTR form and the settings.
 - The punch time comes from the **server clock** (Philippine time by default), not from the visitor's device.
 
@@ -44,7 +44,8 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 - Motion is built in (CSS and the Web Animations API), with no animation library. Phones and tablets with little memory or few cores start in Lite (no moving background, no 3D clock, no glow animations, smaller camera, slower face scan), and any device that stutters switches to Lite by itself and remembers it. You can also pick Full or Lite in Settings → This device. Motion is turned down when the device is set to reduce motion.
 - The page is split into `index.html`, `app.css` and `app.js`. The server gzips them and the app caches them, so the kiosk opens fast. The Excel library only loads when the DTR tab is opened.
 - Hands-free kiosk: the camera starts by itself (always on the registered office tablet, and on any device that allowed the camera once), the screen stays awake, and after 45 seconds with nobody in front of it the scanner goes to standby and scans more slowly until a face appears.
-- Auto picks the punch type for each person. After the "Auto records Time out after" time (default 2:00 PM) someone who never went out for lunch gets Time out, and someone seen again within the set minutes (default 10) is told they are already recorded. A manual choice is used once, or for 30 seconds, then Auto comes back by itself. Both rules are in Settings → Face punching.
+- The person taps their punch type (Time in, Lunch out, Lunch in or Time out), then looks at the camera. Nothing is chosen for them, and the choice clears after one punch (or after 45 seconds), so the next person never inherits it. If someone is recognized before choosing, the boxes light up and they are asked to tap one.
+- **Wrong punch?** As admin, open Punch → Today: every punch shows as a chip with an ×. Tap it, confirm, and the punch is removed; the person can punch again right away. Older days: Month log → clear that time box (or × clears the whole day, with a confirm).
 - The result card shows the photo, what was recorded, hours today and OJT progress. It can also speak the result (Settings → This device), after the first tap on the screen.
 - Open kiosks update themselves: when a new version is deployed, they reload by themselves the next time nobody is using them.
 - The design is a dark HUD in DAR green and gold, and its glow follows the time of day.

@@ -124,20 +124,10 @@ function match(desc, db) {
   if (second - best.d < 0.04) return null;
   return best;
 }
-/* Auto picks the next step by itself. Two rules keep a hands-free kiosk honest:
-   - someone seen again within autoGap minutes is told they are already recorded (a passer-by is not punched again)
-   - after autoOut (default 2:00 PM), someone who never went out for lunch gets Time out, not Lunch out */
+/* The person chooses the punch type (Time in, Lunch out, Lunch in, Time out); there is no automatic choice. */
 function pickSlot(d, mode, hm, cfg) {
-  d = d || {}; cfg = cfg || CFG;
-  if (mode === 'auto' || !FIELDS.includes(mode)) {
-    if (d.out) return { err: 'Already done for today (' + f12(d.out) + ')', soft: true };
-    const last = FIELDS.slice().reverse().find(f => d[f]), gapMin = +cfg.autoGap || 0, now = toMin(hm);
-    if (last && now != null && gapMin > 0 && now - toMin(d[last]) < gapMin) return { err: LABEL[last] + ' already recorded at ' + f12(d[last]), soft: true, last };
-    if (!d.in) return { slot: 'in' };
-    if (!d.lo) { const ao = toMin(cfg.autoOut); return (ao != null && now != null && now >= ao) ? { slot: 'out' } : { slot: 'lo' }; }
-    if (!d.li) return { slot: 'li' };
-    return { slot: 'out' };
-  }
+  d = d || {};
+  if (!FIELDS.includes(mode)) return { err: 'Choose Time in, Lunch out, Lunch in or Time out first.' };
   if (d[mode]) return { err: LABEL[mode] + ' is already recorded at ' + f12(d[mode]) };
   if ((mode === 'lo' || mode === 'out') && !d.in) return { err: 'Record Time in first' };
   if (mode === 'li' && !d.lo) return { err: 'Record Lunch out first' };

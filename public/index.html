@@ -28,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="app.css?v=4.2.0">
+<link rel="stylesheet" href="app.css?v=4.3.0">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -137,21 +137,20 @@
             </div>
           </div>
           <div class="glass hud modebox" id="modeBox">
-            <div class="hud-h"><span class="led"></span><span class="hl">Punch type</span><span class="hud-line"></span><button class="link mini" id="modeToggle" type="button" aria-expanded="false" aria-controls="modes">Choose manually</button></div>
-            <div class="auto-row"><span class="auto-ico"><svg class="i"><use href="#i-auto"/></svg></span><div><b id="modeName">Automatic</b><small id="modeHint"></small></div></div>
-            <div class="revert" id="revertBar" hidden><i></i></div>
-            <div class="modes" id="modes" role="radiogroup" aria-label="Punch type" hidden>
-              <button class="mode" type="button" role="radio" data-m="auto" aria-checked="true"><span class="m-ico"><svg class="i"><use href="#i-auto"/></svg></span><span class="m-t">Auto</span></button>
-              <button class="mode" type="button" role="radio" data-m="in" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-in"/></svg></span><span class="m-t">Time in</span></button>
-              <button class="mode" type="button" role="radio" data-m="lo" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-lo"/></svg></span><span class="m-t">Lunch out</span></button>
-              <button class="mode" type="button" role="radio" data-m="li" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-li"/></svg></span><span class="m-t">Lunch in</span></button>
-              <button class="mode" type="button" role="radio" data-m="out" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-out"/></svg></span><span class="m-t">Time out</span></button>
+            <div class="hud-h"><span class="led"></span><span class="hl">Punch type</span><span class="hud-line"></span></div>
+            <p class="mode-hint" id="modeHint">Tap yours, then look at the camera.</p>
+            <div class="modes" id="modes" role="radiogroup" aria-label="Punch type">
+              <button class="mode" type="button" role="radio" data-m="in" aria-checked="false"><span class="m-ico"><svg class="i"><use href="#i-in"/></svg></span><span class="m-t">Time in</span><span class="m-s">Morning arrival</span></button>
+              <button class="mode" type="button" role="radio" data-m="lo" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-lo"/></svg></span><span class="m-t">Lunch out</span><span class="m-s">Leaving for lunch</span></button>
+              <button class="mode" type="button" role="radio" data-m="li" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-li"/></svg></span><span class="m-t">Lunch in</span><span class="m-s">Back from lunch</span></button>
+              <button class="mode" type="button" role="radio" data-m="out" aria-checked="false" tabindex="-1"><span class="m-ico"><svg class="i"><use href="#i-out"/></svg></span><span class="m-t">Time out</span><span class="m-s">End of the day</span></button>
             </div>
+            <div class="revert" id="revertBar" hidden><i></i></div>
           </div>
         </div>
 
         <div class="glass hud k-cam">
-          <div class="hud-h"><span class="led"></span><span class="hl">Face scanner</span><span class="hud-line"></span><span class="hud-tag" id="modeTag">Auto</span><button class="iconbtn sm" id="camStop" type="button" hidden aria-label="Stop camera" title="Stop camera"><svg class="i"><use href="#i-camera-off"/></svg></button></div>
+          <div class="hud-h"><span class="led"></span><span class="hl">Face scanner</span><span class="hud-line"></span><span class="hud-tag" id="modeTag">Choose type</span><button class="iconbtn sm" id="camStop" type="button" hidden aria-label="Stop camera" title="Stop camera"><svg class="i"><use href="#i-camera-off"/></svg></button></div>
           <div class="stage" id="stage" data-state="off">
             <video id="cam" playsinline muted autoplay></video>
             <canvas id="ov"></canvas>
@@ -177,7 +176,7 @@
             <button class="btn btn-quiet lc-btn" id="lockHereCard" type="button" hidden><svg class="i"><use href="#i-tablet"/></svg>Use this device for punching</button>
           </div>
           <button class="soundchip" id="soundChip" type="button" hidden><svg class="i"><use href="#i-sound"/></svg>Tap anywhere to turn on sound</button>
-          <p class="cam-hint"><svg class="i"><use href="#i-auto"/></svg>Just look at the camera. Everything else happens automatically.</p>
+          <p class="cam-hint"><svg class="i"><use href="#i-scan"/></svg>One person at a time, facing the camera.</p>
           <button class="btn btn-primary btn-lg btn-block" id="confirmBtn" type="button" hidden></button>
           <div class="enrollbar" id="enrollBar" hidden></div>
         </div>
@@ -300,8 +299,6 @@
           <div class="form two">
             <div class="field"><label for="c-gap">Seconds before the same person can punch again</label><input id="c-gap" type="number" min="0" max="600" step="5" inputmode="numeric"></div>
             <div class="field"><label for="c-pause">Seconds the result stays on screen</label><input id="c-pause" type="number" min="1" max="30" step="1" inputmode="numeric"></div>
-            <div class="field"><label for="c-autoOut">Auto records Time out after</label><input id="c-autoOut" type="time"><small>For someone who never went out for lunch. Clear to turn off.</small></div>
-            <div class="field"><label for="c-autoGap">Minutes before Auto records the next step</label><input id="c-autoGap" type="number" min="0" max="180" step="1" inputmode="numeric"><small>So someone walking past the tablet is not punched again. 0 turns it off.</small></div>
           </div>
         </div>
         <div class="glass card">
@@ -363,6 +360,6 @@
 
 <div class="modal" id="modal" hidden><div class="box" id="modalBox" role="dialog" aria-modal="true"></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="app.js?v=4.2.0" defer></script>
+<script src="app.js?v=4.3.0" defer></script>
 </body>
 </html>

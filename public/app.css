@@ -209,7 +209,7 @@ input[type=range]{width:100%;accent-color:var(--dar-500);min-height:32px}
 .days input:focus-visible + span{outline:3px solid var(--focus);outline-offset:2px}
 
 /* ---------- punch kiosk: a hands-free HUD ---------- */
-.kiosk{display:grid;grid-template-columns:minmax(360px,420px) minmax(0,1fr);grid-template-rows:auto auto 1fr;grid-template-areas:"chrono cam" "sys cam" "mode cam";gap:clamp(14px,1.8vw,20px) clamp(16px,2.4vw,28px);align-items:start}
+.kiosk{display:grid;grid-template-columns:minmax(360px,420px) minmax(0,1fr);grid-template-rows:auto auto 1fr;grid-template-areas:"chrono cam" "mode cam" "sys cam";gap:clamp(14px,1.8vw,20px) clamp(16px,2.4vw,28px);align-items:start}
 .k-info{display:contents}
 .chrono{grid-area:chrono}.sys{grid-area:sys}.modebox{grid-area:mode}.k-cam{grid-area:cam}
 .hud{padding:clamp(14px,1.6vw,18px) clamp(14px,1.8vw,20px)}
@@ -264,25 +264,36 @@ body:not(.is-admin) .lockquick{display:none}
 .stats .lunch b{color:var(--gold)}
 .stats .done b{color:var(--neon-2)}
 
-/* punch type: automatic, with a manual override that returns to Auto by itself */
-.auto-row{display:flex;align-items:center;gap:12px}
-.auto-ico{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--neon-soft);color:var(--neon);flex:none}
-.auto-ico::after{content:"";position:absolute;inset:-4px;border-radius:14px;border:1px solid var(--neon-line);animation:ring 2.6s var(--ease-out) infinite}
-.auto-row b{display:block;font:700 16px var(--font-display);color:var(--text)}
-.auto-row small{display:block;font-size:13.5px;color:var(--text-2);line-height:1.4;margin-top:2px}
-.modebox.manual .auto-ico{background:var(--gold-soft);color:var(--gold)}
-.modebox.manual .auto-ico::after{border-color:rgba(255,210,63,.4)}
+/* punch type: the person taps theirs (no automatic choice); it clears after one punch */
+.mode-hint{margin:0 0 12px;font-size:14px;color:var(--text-2)}
+.modebox.picked .mode-hint{color:var(--neon-2)}
 .revert{height:3px;margin-top:12px;border-radius:3px;background:var(--surface-3);overflow:hidden}
-.revert i{display:block;height:100%;background:var(--gold);transform-origin:left;animation:countdown var(--t,30s) linear forwards}
-.modes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:12px;animation:risein var(--d-3) var(--ease-out)}
-.mode{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:64px;padding:6px 2px;border:1px solid var(--border-2);border-radius:12px;background:var(--surface);color:var(--text);text-align:center;transition:background var(--d-2),border-color var(--d-2),transform var(--d-1) var(--ease-out)}
-.mode:active{transform:scale(.96)}
-.m-ico{display:grid;place-items:center;color:var(--accent)}
-.m-ico .i{width:20px;height:20px}
-.m-t{font:600 12px/1.15 var(--font-text)}
-.mode[aria-checked="true"]{background:var(--primary-bg);border-color:transparent;color:var(--primary-ink);box-shadow:0 8px 20px -10px var(--primary-glow)}
-.mode[aria-checked="true"] .m-ico{color:var(--primary-ink)}
+.revert i{display:block;height:100%;background:var(--gold);transform-origin:left;animation:countdown var(--t,45s) linear forwards}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.mode{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:12px;row-gap:2px;align-items:center;min-height:76px;padding:12px 14px;border:1px solid var(--border-2);border-radius:14px;background:var(--surface);color:var(--text);text-align:left;transition:background var(--d-2),border-color var(--d-2),box-shadow var(--d-2),transform var(--d-1) var(--ease-out)}
+.mode:active{transform:scale(.97)}
+.m-ico{grid-row:1/3;display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:var(--neon-soft);color:var(--neon)}
+.m-ico .i{width:21px;height:21px}
+.m-t{font:700 17px/1.15 var(--font-display);align-self:end}
+.m-s{font-size:12.5px;line-height:1.25;color:var(--text-2);align-self:start}
+.mode[aria-checked="true"]{background:var(--primary-bg);border-color:transparent;color:var(--primary-ink);box-shadow:0 10px 24px -10px var(--primary-glow)}
+.mode[aria-checked="true"] .m-ico{background:rgba(0,0,0,.14);color:var(--primary-ink)}
+.mode[aria-checked="true"] .m-s{color:var(--primary-ink);opacity:.8}
+.mode[aria-checked="true"]::after{content:"";position:absolute;top:10px;right:10px;width:9px;height:9px;border-radius:50%;background:var(--primary-ink);opacity:.7}
 @media (hover:hover){.mode:hover:not([aria-checked="true"]){border-color:var(--accent);background:var(--surface-2)}}
+.modebox.nudge .mode:not([aria-checked="true"]){animation:nudge 1.1s var(--ease-io) infinite}
+.modebox.nudge .mode-hint{color:var(--gold)}
+@keyframes nudge{50%{border-color:var(--gold);box-shadow:0 0 0 3px rgba(255,210,63,.18)}}
+@media (prefers-reduced-motion:reduce){.modebox.nudge .mode:not([aria-checked="true"]){animation:none;border-color:var(--gold)}}
+.lite .modebox.nudge .mode:not([aria-checked="true"]){animation:none;border-color:var(--gold)}
+
+/* admin: today's punches, each one removable */
+.blist .pchips{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px;margin-top:-2px}
+.pchip{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 6px 4px 11px;border-radius:var(--r-full);border:1px solid var(--border-2);background:var(--surface);color:var(--text-2);font:500 13px var(--font-text);transition:border-color var(--d-2),background var(--d-2),color var(--d-2)}
+.pchip b{font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.pchip .i{width:16px;height:16px;padding:3px;box-sizing:content-box;border-radius:50%;color:var(--text-3)}
+@media (hover:hover){.pchip:hover{border-color:color-mix(in srgb,var(--bad) 55%,transparent);background:var(--bad-soft);color:var(--bad)}.pchip:hover .i{color:var(--bad)}}
+.pchip:active{transform:scale(.97)}
 
 /* 3D clock: hands turn with CSS animations, not JavaScript, so it never stutters */
 .clk{--cs:clamp(150px,15vw,208px);width:var(--cs);height:var(--cs);font-size:var(--cs);flex:none;perspective:1000px;position:relative}
@@ -435,6 +446,7 @@ body:not(.is-admin) .lockquick{display:none}
 .lockcard .lc-note{font-size:14px;color:#e8c98f}
 .lockcard .lc-btn{justify-self:start;margin-left:36px;margin-top:4px;min-height:44px;border-color:rgba(255,179,64,.5);color:#ffe3b0}
 @keyframes lockin{from{opacity:0;transform:translateY(6px)}}
+@media (min-width:641px) and (max-width:1099px){.modes{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:640px){.lockcard p{padding-left:0}.lockcard .lc-btn{margin-left:0;justify-self:stretch}}
 .enrollbar{padding:14px 16px;border-radius:var(--r-lg);background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 40%,transparent)}
 .enrollbar .eh{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -678,14 +690,14 @@ table.stu td.c-req{width:7.5em}table.stu td.c-end{width:10.5em}
 
 /* ---------- responsive ---------- */
 @media (max-width:1099px){
-  .kiosk{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:none;grid-template-areas:"chrono chrono" "cam cam" "mode sys"}
+  .kiosk{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:none;grid-template-areas:"chrono chrono" "mode mode" "cam cam" "sys sys"}
   .chrono .timerow{justify-content:flex-start;gap:24px}
   .d-main{font-size:clamp(48px,8vw,68px)}
   .clk{--cs:120px;margin-left:auto}
   .stage{max-height:none}
 }
 @media (max-width:640px){
-  .kiosk{grid-template-columns:minmax(0,1fr);grid-template-areas:"chrono" "cam" "mode" "sys";gap:12px}
+  .kiosk{grid-template-columns:minmax(0,1fr);grid-template-areas:"chrono" "mode" "cam" "sys";gap:12px}
   .hud{padding:12px 14px}
   .hud-h{margin-bottom:10px}
   .chrono .hud-h{display:none}
@@ -802,9 +814,11 @@ table.stu td.c-req{width:7.5em}table.stu td.c-end{width:10.5em}
   .btn-lg{min-height:52px;padding:0 22px;font-size:16px}
   .ph p{font-size:15px}
   .ph-ring{width:64px;height:64px}
-  .modes{gap:5px}
-  .mode{min-height:60px;border-radius:10px}
-  .m-t{font-size:11.5px}
+  .modes{gap:8px}
+  .mode{min-height:68px;padding:10px 12px;column-gap:10px;border-radius:12px}
+  .m-ico{width:34px;height:34px}
+  .m-t{font-size:15.5px}
+  .m-s{font-size:12px}
   #lockBtn .lbl-t{display:none}
   #lockBtn{width:var(--tap);padding:0}
   .ring{width:108px;height:108px}
