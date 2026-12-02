@@ -28,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="app.css?v=4.1.0">
+<link rel="stylesheet" href="app.css?v=4.2.0">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -128,7 +128,7 @@
               <li id="ck-engine" data-s="off"><span class="dot"></span><span class="ck-l">Face recognition</span><span class="ck-v">Waiting</span></li>
               <li id="ck-lock" data-s="off"><span class="dot"></span><span class="ck-l">Device lock</span><span class="ck-v">Off</span></li>
             </ul>
-            <button class="btn btn-quiet btn-block lockquick" id="lockHereQuick" type="button" hidden><svg class="i"><use href="#i-lock"/></svg>Lock punching to this device</button>
+            <button class="btn btn-quiet btn-block lockquick" id="lockHereQuick" type="button" hidden><svg class="i"><use href="#i-lock"/></svg>Use this device for punching</button>
             <div class="stats" aria-label="Today">
               <div><b id="st-enrolled">0</b><span>Enrolled</span></div>
               <div class="on"><b id="st-on">0</b><span>On duty</span></div>
@@ -169,7 +169,12 @@
             </div>
             <div class="cam-status" id="camStatus" role="status" aria-live="polite">Camera off</div>
             <div class="result" id="result" hidden role="alert" aria-live="assertive"></div>
-            <div class="devblock" id="devBlock" hidden><span class="ph-ring warn"><svg class="i"><use href="#i-lock"/></svg></span><b>Punching is locked</b><p>Punching only works on the registered office tablet. Please use the office tablet.</p></div>
+          </div>
+          <div class="lockcard" id="devBlock" hidden role="status">
+            <div class="lc-h"><span class="lc-ic"><svg class="i"><use href="#i-lock"/></svg></span><b>Locked</b></div>
+            <p>Punching only works on the registered office device. Please use the office tablet.</p>
+            <p class="lc-note" id="devBlockNote" hidden>No office device is set up yet. On the office tablet, tap the button below and sign in as admin.</p>
+            <button class="btn btn-quiet lc-btn" id="lockHereCard" type="button" hidden><svg class="i"><use href="#i-tablet"/></svg>Use this device for punching</button>
           </div>
           <button class="soundchip" id="soundChip" type="button" hidden><svg class="i"><use href="#i-sound"/></svg>Tap anywhere to turn on sound</button>
           <p class="cam-hint"><svg class="i"><use href="#i-auto"/></svg>Just look at the camera. Everything else happens automatically.</p>
@@ -274,8 +279,8 @@
       <div class="settings-grid">
         <div class="glass card" id="devCard" hidden>
           <div class="card-h"><h2><svg class="i"><use href="#i-tablet"/></svg>Kiosk devices</h2></div>
-          <p class="muted">Open DARTime on the office tablet and tap the button below on it. After that only that tablet can punch. Any other phone or computer sees a locked camera, and the server refuses its punches.</p>
-          <div class="row" style="margin-top:0"><button class="btn btn-primary" id="lockHere" type="button"><svg class="i"><use href="#i-lock"/></svg>Lock punching to this device</button></div>
+          <p class="muted">Punching is locked to registered devices. Open DARTime on the office tablet and tap the button below on it. Any other phone or computer sees “Locked”, and the server refuses its punches.</p>
+          <div class="row" style="margin-top:0"><button class="btn btn-primary" id="lockHere" type="button"><svg class="i"><use href="#i-lock"/></svg>Use this device for punching</button></div>
           <p class="muted" style="margin-top:14px">Or manage devices one by one:</p>
           <label class="switch"><input type="checkbox" id="devLock"><span class="sw" aria-hidden="true"></span><span>Only registered devices can punch</span></label>
           <div class="field"><label for="devName">Name for this device</label><input id="devName" type="text" autocomplete="off" placeholder="Office tablet"></div>
@@ -358,6 +363,6 @@
 
 <div class="modal" id="modal" hidden><div class="box" id="modalBox" role="dialog" aria-modal="true"></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="app.js?v=4.1.0" defer></script>
+<script src="app.js?v=4.2.0" defer></script>
 </body>
 </html>

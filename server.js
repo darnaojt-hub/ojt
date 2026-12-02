@@ -212,7 +212,7 @@ function body(req, limit = 6e6) {
 
 async function api(req, res, u) {
   const r = u.pathname.replace(/^\/api\//, ''), ip = req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',')[0].trim() : req.socket.remoteAddress;
-  if (r === 'ping') return send(res, 200, { ok: true, tz: TZ, store: store.kind, lock: !!STATE.lockDevices, registered: devOk(req), vendor: VENDOR, build: BUILD });
+  if (r === 'ping') return send(res, 200, { ok: true, tz: TZ, store: store.kind, lock: !!STATE.lockDevices, registered: devOk(req), kiosks: (STATE.devices || []).length, vendor: VENDOR, build: BUILD });
   if (r === 'kiosk' && req.method === 'GET') {
     const db = STATE.db, c = db.cfg, st = [];
     if (!STATE.lockDevices || devOk(req)) for (const id in db.students) { const s = db.students[id]; if (Array.isArray(s.faces) && s.faces.length) st.push({ id, name: s.name, faces: s.faces.filter(isDesc) }); }
@@ -269,11 +269,10 @@ async function api(req, res, u) {
   }
   if (r === 'admin/device/delete' && req.method === 'POST') {
     const b = await body(req, 2e3); STATE.devices = (STATE.devices || []).filter(d => d.id !== b.id);
-    if (!STATE.devices.length) STATE.lockDevices = false; await persist(); return send(res, 200, { ok: true, lock: !!STATE.lockDevices });
+    await persist(); return send(res, 200, { ok: true, lock: !!STATE.lockDevices });
   }
   if (r === 'admin/devlock' && req.method === 'POST') {
     const b = await body(req, 2e3);
-    if (b.on && !devOk(req)) return send(res, 400, { err: 'Register this device first, then turn the lock on.' });
     STATE.lockDevices = !!b.on; await persist(); return send(res, 200, { ok: true, lock: STATE.lockDevices });
   }
   if (r === 'admin/erase' && req.method === 'POST') { STATE.db = norm({}); STATE.rev++; await persist(); await store.delPhotos('').catch(e => console.error('Could not delete photos:', e.message)); return send(res, 200, { ok: true }); }
@@ -312,6 +311,8 @@ async function main() {
   const saved = await store.getDb();
   STATE = saved && saved.db ? saved : { rev: 1, adminHash: '', db: norm({}) };
   STATE.db = norm(STATE.db); STATE.rev = STATE.rev || 1;
+  // Punching is locked to registered kiosk devices by default (v4.2). Older saves had it off, so switch it on once.
+  if (STATE.lockV !== 2) { STATE.lockDevices = true; STATE.lockV = 2; STATE.devices = Array.isArray(STATE.devices) ? STATE.devices : []; try { await persist(); } catch (e) { console.error('Could not save the device lock:', e.message); } }
   const now = Date.now(); STATE.sess = isObj(STATE.sess) ? STATE.sess : {};
   for (const h in STATE.sess) { if (now - STATE.sess[h] < MAX_AGE) sessions.set(h, { seen: now, created: STATE.sess[h] }); else delete STATE.sess[h]; }
   const srv = http.createServer((req, res) => {

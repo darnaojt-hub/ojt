@@ -44,7 +44,7 @@ const CFG = {
   oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:''
 };
 const TKEY = 'dartime-session', DKEY = 'dartime-device';
-let DEVLOCK = false, DEVOK = true;
+let DEVLOCK = false, DEVOK = true, KIOSKS = -1;
 const devKey = () => { try { return localStorage.getItem(DKEY) || ''; } catch (e) { return ''; } };
 let BUILD = '', updateReady = false, kStats = null, kStatsAt = 0;
 let REMOTE = false, VENDOR = false, TOKEN = '', BASE = null, syncT = 0, syncing = false, lastRev = 0, pushFails = 0, serverDown = false, kioskRetry = 0;
@@ -137,7 +137,7 @@ async function loadDevices() {
   if (!REMOTE || !isAdmin) { $('devCard').hidden = true; return; }
   $('devCard').hidden = false;
   const r = await api('admin/devices'); if (!r.ok) return;
-  $('devLock').checked = !!r.j.lock; DEVLOCK = !!r.j.lock; DEVOK = !DEVLOCK || !!r.j.thisOk;
+  $('devLock').checked = !!r.j.lock; DEVLOCK = !!r.j.lock; DEVOK = !DEVLOCK || !!r.j.thisOk; KIOSKS = r.j.devices.length;
   $('devThis').innerHTML = r.j.thisOk ? '<span class="st on">This device is registered</span>' : '<span class="st">This device is not registered</span>';
   $('devList').innerHTML = r.j.devices.length ? r.j.devices.map(d => '<div class="devrow"><span class="who">' + icon('i-tablet') + '<span>' + esc(d.name) + '<small>Added ' + new Date(d.at).toLocaleDateString('en', {month:'short', day:'numeric', year:'numeric'}) + '</small></span></span><button class="btn btn-quiet" type="button" data-dev="' + esc(d.id) + '">' + icon('i-trash') + 'Remove</button></div>').join('') : '<p class="muted" style="margin-top:12px">No devices registered yet.</p>';
   showDevBlock();
@@ -785,7 +785,7 @@ async function startCamera() {
 }
 async function startCameraInner() {
   if (cam.stream) return;
-  if (REMOTE && DEVLOCK && !DEVOK) { showDevBlock(); return; }
+  if (REMOTE && DEVLOCK && !DEVOK && !cam.enroll) { showDevBlock(); return; }
   setStage('loading'); setStatus('Starting camera…'); $('camStart').disabled = true; setCheck('camera', 'wait', 'Starting'); setText($('phText'), 'Starting the camera…');
   const fail = (msg) => { setStage('off'); setStatus(msg, 'bad'); $('camStart').disabled = false; $('camStart').hidden = false; setCheck('camera', 'bad', 'Blocked'); setText($('phText'), 'Tap the button to turn on the camera'); };
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { fail('This browser or address does not allow the camera. Use https.'); return; }
@@ -931,7 +931,7 @@ async function refreshLock() {
   if (!REMOTE) return;
   try {
     const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json();
-    DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; showDevBlock(); setCheck('server', 'ok', 'Online');
+    DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; if (typeof j.kiosks === 'number') KIOSKS = j.kiosks; VENDOR = !!j.vendor; showDevBlock(); setCheck('server', 'ok', 'Online');
     if (j.build && BUILD && j.build !== BUILD) updateReady = true;
   } catch (e) { setCheck('server', 'bad', 'Offline'); }
 }
@@ -959,7 +959,7 @@ async function lockHere() {
   if (!REMOTE) return;
   if (!isAdmin && !await askLogin()) return;
   const name = deviceName();
-  openModal('<h2>Lock punching to this device?</h2><p class="lead">After this, only this ' + esc(name) + ' can punch. Every other phone or computer sees a locked camera, and the server refuses its punches. Do this on the office tablet.</p><div class="row"><button class="btn btn-primary" type="button" id="lhYes">' + icon('i-lock') + 'Lock to this device</button><button class="btn btn-quiet" type="button" id="lhNo">Cancel</button></div>');
+  openModal('<h2>Use this device for punching?</h2><p class="lead">This ' + esc(name) + ' becomes a registered punching device. Every other phone or computer stays locked, and the server refuses its punches. Do this on the office tablet.</p><div class="row"><button class="btn btn-primary" type="button" id="lhYes">' + icon('i-lock') + 'Lock to this device</button><button class="btn btn-quiet" type="button" id="lhNo">Cancel</button></div>');
   $('lhNo').onclick = closeModal;
   $('lhYes').onclick = async () => {
     $('lhYes').disabled = true;
@@ -973,10 +973,20 @@ async function lockHere() {
     const l = await api('admin/devlock', {json:{on:true}});
     closeModal();
     if (!l.ok) { toast(l.j.err || 'Could not turn on the lock', 'bad'); return; }
-    DEVLOCK = true; DEVOK = true; await loadDevices(); renderLockCheck(); showDevBlock(); toast('Punching is now locked to this ' + name);
+    DEVLOCK = true; DEVOK = true; await loadDevices(); renderLockCheck(); showDevBlock(); toast('This ' + name + ' can punch now', 'ok');
+    if (tab === 'punch') autoStartCamera(true);
   };
 }
-function showDevBlock() { const b = $('devBlock'), on = REMOTE && DEVLOCK && !DEVOK; if (b) b.hidden = !on; $('camStart').disabled = on; renderLockCheck(); if (on) { if (cam.stream) stopCamera(); setCheck('camera', 'bad', 'Locked'); setStatus('Locked: this device is not registered', 'bad'); } }
+function showDevBlock() {
+  /* an admin may still use the camera here to register faces; punching stays locked */
+  const b = $('devBlock'), on = REMOTE && DEVLOCK && !DEVOK && !cam.enroll, was = b && !b.hidden;
+  if (b) b.hidden = !on;
+  $('devBlockNote').hidden = !(on && KIOSKS === 0);
+  $('lockHereCard').hidden = !(on && (isAdmin || KIOSKS === 0));
+  $('camStart').disabled = on; renderLockCheck();
+  if (on) { if (cam.stream) stopCamera(); setCheck('camera', 'bad', 'Locked'); setText($('phText'), 'The camera is off on this device.'); setStatus(innerWidth < 520 ? 'Locked: not registered' : 'Locked: this device is not registered', 'warn'); }
+  else if (was) { if (!cam.stream) { setCheck('camera', 'off', 'Off'); setText($('phText'), 'Tap the button to turn on the camera'); setStatus('Camera off'); } if (!isAdmin) loadKiosk(); }
+}
 const localExtra = s => { const tk = keyOf(nowPH()); return {avatar:s.avatar, todayMin:calc(s.days[tk] || {}, nowMin()).total, totalMin:totals(s).t, req:reqOf(s)}; };
 async function punchFor(id, manual, desc) {
   const s = DB.students[id]; if (!s) return;
@@ -1019,12 +1029,12 @@ function renderEnrollBar() {
   const s = DB.students[e.id];
   bar.hidden = false;
   bar.innerHTML = '<div class="eh"><b>Registering ' + esc(s ? s.name : '') + '</b><button class="btn btn-quiet" type="button" id="enrollCancel">' + icon('i-x') + 'Cancel</button></div><div class="dots" role="progressbar" aria-label="Face samples" aria-valuemin="0" aria-valuemax="' + ENROLL_N + '" aria-valuenow="' + e.samples.length + '">' + Array.from({length:ENROLL_N}, (_, i) => '<i class="' + (i < e.samples.length ? 'on' : '') + '"></i>').join('') + '</div><div class="prompt" aria-live="polite">' + (e.samples.length < ENROLL_N ? PROMPTS[e.samples.length] : 'Saving…') + '</div>';
-  $('enrollCancel').onclick = () => { cam.enroll = null; renderEnrollBar(); setStatus('Registration cancelled'); };
+  $('enrollCancel').onclick = () => { cam.enroll = null; renderEnrollBar(); setStatus('Registration cancelled'); showDevBlock(); };
 }
 async function startEnroll(id, append) {
   if (!isAdmin) return;
   cam.enroll = {id, samples:[], last:0, append:!!append};
-  setTab('punch'); renderEnrollBar();
+  setTab('punch'); renderEnrollBar(); showDevBlock();
   $('stage').scrollIntoView({behavior:REDUCE ? 'auto' : 'smooth', block:'center'});
   if (!cam.stream) await startCamera();
   else if (!engine.ready) setStatus('Face recognition is not available, so registering is not possible.', 'bad');
@@ -1058,7 +1068,7 @@ function finishEnroll() {
   const e = cam.enroll, s = DB.students[e.id]; cam.enroll = null; cam.pauseUntil = Date.now() + 3000;
   if (!s) { renderEnrollBar(); return; }
   const ok = saveFaces(s.id, e.samples, e.avatar); renderEnrollBar();
-  if (!ok) { setStatus('This face is already registered under another name', 'bad'); return; }
+  if (!ok) { setStatus('This face is already registered under another name', 'bad'); if (REMOTE && DEVLOCK && !DEVOK) setTimeout(showDevBlock, 2500); return; }
   chime(true, 'in'); setStatus(s.name + ' registered', 'ok'); toast(s.name + ' registered. They can punch now.'); setTab('students');
 }
 async function shrinkImg(file, url) {
@@ -1182,7 +1192,7 @@ async function init() {
     setTimeout(() => document.body.classList.remove('intro'), 1900);
   }
   setAmbient(); setInterval(setAmbient, 5 * 60000);
-  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; VENDOR = !!j.vendor; BUILD = j.build || ''; setCheck('server', 'ok', 'Online'); } } catch (e) { REMOTE = location.protocol !== 'file:'; setCheck('server', 'bad', 'Offline'); }
+  try { const r = await fetch('api/ping', {headers: devKey() ? {'X-Device-Key': devKey()} : {}}); const j = await r.json(); REMOTE = !!(j && j.ok); if (REMOTE) { DEVLOCK = !!j.lock; DEVOK = !DEVLOCK || !!j.registered; if (typeof j.kiosks === 'number') KIOSKS = j.kiosks; VENDOR = !!j.vendor; BUILD = j.build || ''; setCheck('server', 'ok', 'Online'); } } catch (e) { REMOTE = location.protocol !== 'file:'; setCheck('server', 'bad', 'Offline'); }
   if (!REMOTE) setCheck('server', 'ok', 'This device');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (REMOTE) await loadKiosk(); else DB = load();
@@ -1207,7 +1217,7 @@ async function init() {
     try { localStorage.setItem(DKEY, r.j.key); } catch (e) { toast('This browser blocked saving the device key', 'bad'); return; }
     $('devName').value = ''; toast('This device is registered'); await loadDevices();
   };
-  $('lockHere').onclick = lockHere; $('lockHereQuick').onclick = lockHere;
+  $('lockHere').onclick = lockHere; $('lockHereQuick').onclick = lockHere; $('lockHereCard').onclick = lockHere;
   $('devLock').onchange = async e => { const r = await api('admin/devlock', {json:{on:e.target.checked}}); if (!r.ok) { toast(r.j.err || 'Could not change the lock', 'bad'); } await loadDevices(); toast(DEVLOCK ? 'Lock is on' : 'Lock is off'); };
   $('devList').onclick = async e => { const b = e.target.closest('button[data-dev]'); if (!b) return; const r = await api('admin/device/delete', {json:{id:b.dataset.dev}}); if (r.ok) { toast('Device removed'); await loadDevices(); } };
   $('logUnlock').onclick = askLogin;

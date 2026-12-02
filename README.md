@@ -57,4 +57,4 @@ Admin → **Students**: type the details, tick the consent box and upload 3–5 
 ## Kiosk lock and install as an app
 
 - **Install:** open the site on the office tablet in Chrome and use Install app / Add to Home Screen. It opens full screen like a normal app.
-- **Lock to the office tablet:** open DARTime on the office tablet, log in as admin, and tap **Lock punching to this device** (on the Punch screen under System, or in Settings → Kiosk devices). After that only that tablet can punch. Any other phone or computer sees a locked camera, gets no face data, and the server refuses its punches.
+- **Only the office device can punch (on by default):** every phone or computer that is not registered sees **Locked** under the camera, gets no face data, and the server refuses its punches. To set up the office tablet once: open DARTime on it, tap **Use this device for punching** (under the Locked card, or in Settings → Kiosk devices) and sign in as admin. You can register more than one device, remove devices, or turn the lock off in Settings → Kiosk devices.
