@@ -1,5 +1,7 @@
 # DARTime · OJT Attendance Management System
 
+> **Moved:** this project now lives in [darnaojt-hub/dartime-immersive](https://github.com/darnaojt-hub/dartime-immersive) and runs at https://dartime.up.railway.app. This repository is archived and no longer updated.
+
 **Department of Agrarian Reform – Batangas.** *Track Time. Ensure Accountability.*
 
 A shared time in / time out kiosk for OJT students. The webcam recognizes each registered student's face and records **Time in, Lunch out, Lunch in, Time out**. It also generates each student's **Civil Service Form No. 48 (Daily Time Record)** in the DAR style, two copies per A4 page.
