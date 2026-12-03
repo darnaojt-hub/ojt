@@ -28,7 +28,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="app.css?v=4.3.0">
+<link rel="stylesheet" href="app.css?v=4.4.0">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -178,6 +178,7 @@
           <button class="soundchip" id="soundChip" type="button" hidden><svg class="i"><use href="#i-sound"/></svg>Tap anywhere to turn on sound</button>
           <p class="cam-hint"><svg class="i"><use href="#i-scan"/></svg>One person at a time, facing the camera.</p>
           <button class="btn btn-primary btn-lg btn-block" id="confirmBtn" type="button" hidden></button>
+          <button class="btn btn-quiet btn-block adminonly learn-btn" id="learnBtn" type="button" hidden><svg class="i"><use href="#i-user-plus"/></svg><span>Not recognized? Add this face</span></button>
           <div class="enrollbar" id="enrollBar" hidden></div>
         </div>
       </div>
@@ -360,6 +361,6 @@
 
 <div class="modal" id="modal" hidden><div class="box" id="modalBox" role="dialog" aria-modal="true"></div></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<script src="app.js?v=4.3.0" defer></script>
+<script src="app.js?v=4.4.0" defer></script>
 </body>
 </html>

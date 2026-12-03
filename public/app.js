@@ -39,7 +39,7 @@ const avatarHTML = (s, cls) => s.avatar ? '<img class="av ' + (cls || '') + '" s
 
 /* ---------- data ---------- */
 const CFG = {
-  auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, admin:'',
+  auto:true, thr:0.55, blink:false, gap:60, pause:5, photos:true, manual:false, admin:'',
   required:540, daily:8, floor:'06:00', cap:'', lunch:60, autoOut:'14:00', autoGap:10, workDays:[1,2,3,4], wdv:3,
   oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:''
 };
@@ -730,6 +730,11 @@ async function detectAll() {
   return rs.map(r => ({box:r.detection.box, score:r.detection.score, desc:Array.from(r.descriptor), pts:r.landmarks.positions}));
 }
 const dist = (a, b) => { let s = 0; for (let i = 0; i < 128; i++) { const d = a[i] - b[i]; s += d*d; } return Math.sqrt(s); };
+function closestFace(desc) {
+  let best = null;
+  for (const s of students()) { for (const f of s.faces) { const d = dist(desc, f); if (!best || d < best.d) best = {id:s.id, d}; } }
+  return best;
+}
 function matchFace(desc) {
   let best = null, second = Infinity;
   for (const s of students()) {
@@ -754,7 +759,7 @@ const cam = {video:$('cam'), stream:null, running:false, loopOn:false, pauseUnti
 function setStatus(msg, kind) { const c = $('camStatus'); if (c.textContent !== msg) c.textContent = msg; const cls = 'cam-status' + (kind ? ' ' + kind : ''); if (c.className !== cls) c.className = cls; }
 function setStage(s) { const st = $('stage'); if (st.dataset.state !== s) st.dataset.state = s; }
 function clearOverlay() { const o = $('ov'); o.getContext('2d').clearRect(0, 0, o.width, o.height); }
-function confPct(d) { const thr = +C().thr || .5; return Math.round(d <= .25 ? 99 : Math.max(80, 99 - (d - .25) / Math.max(.01, thr - .25) * 19)); }
+function confPct(d) { const thr = +C().thr || .55; return Math.round(d <= .25 ? 99 : Math.max(80, 99 - (d - .25) / Math.max(.01, thr - .25) * 19)); }
 function drawBox(f, kind, label) {
   const o = $('ov'), v = cam.video; if (o.width !== v.videoWidth) { o.width = v.videoWidth; o.height = v.videoHeight; }
   const g = o.getContext('2d'); g.clearRect(0, 0, o.width, o.height);
@@ -800,7 +805,7 @@ async function startCameraInner() {
   setCheck('engine', engine.ready ? 'ok' : 'wait', engine.ready ? 'Ready' : 'Loading');
   const eng = loadEngine();
   eng.then(() => setCheck('engine', 'ok', 'Ready'), () => setCheck('engine', 'bad', 'Not available'));
-  try { cam.stream = await navigator.mediaDevices.getUserMedia({video:isLite() ? {facingMode:'user', width:{ideal:480}, height:{ideal:360}, frameRate:{ideal:15, max:20}} : {facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:24, max:30}}, audio:false}); }
+  try { cam.stream = await navigator.mediaDevices.getUserMedia({video:isLite() ? {facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15, max:20}} : {facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:24, max:30}}, audio:false}); }
   catch (e) { fail('Camera blocked or not found. Allow camera access and try again.'); return; }
   if (cam.cancel) { cam.cancel = false; const keep = cam.resume; stopCamera(); cam.resume = keep; return; }
   cam.video.srcObject = cam.stream; try { await cam.video.play(); } catch (e) {}
@@ -840,7 +845,7 @@ async function step() {
   if (!cam.running || Date.now() < cam.pauseUntil) return;
   $('confirmBtn').hidden = true;
   if (!faces.length) {
-    cam.cand = null; clearOverlay();
+    cam.cand = null; clearOverlay(); if (cam.learn && Date.now() - cam.learn.at > 8000) { cam.learn = null; $('learnBtn').hidden = true; }
     if (!cam.enroll && Date.now() - cam.lastFace > STANDBY_AFTER) { if ($('stage').dataset.state !== 'standby') { setStage('standby'); setText($('roState'), 'Standby'); setStatus('Standby'); } return; }
     setStage('scan'); if (!cam.enroll) setStatus(idleMsg()); else setStatus(PROMPTS[Math.min(cam.enroll.samples.length, ENROLL_N - 1)]); return;
   }
@@ -852,7 +857,19 @@ async function step() {
   if (f.box.width < cam.video.videoWidth * 0.2) { cam.cand = null; drawBox(f, 'warn'); setStage('warn'); setStatus('Please come a little closer', 'warn'); return; }
   if (cam.enroll) return enrollStep(f);
   const m = matchFace(f.desc);
-  if (!m) { cam.cand = null; drawBox(f, 'warn', anyFaces() ? 'UNKNOWN' : ''); setStage('warn'); setStatus(anyFaces() ? 'Face not recognized. Ask the admin to register you.' : 'No faces registered yet. Ask the admin.', 'warn'); return; }
+  if (!m) {
+    cam.cand = null; drawBox(f, 'warn', anyFaces() ? 'UNKNOWN' : ''); setStage('warn');
+    const near = isAdmin && anyFaces() ? closestFace(f.desc) : null;
+    if (near) {
+      /* admin at the kiosk: fix it on the spot with this camera's view of the face */
+      const L = cam.learn && Date.now() - cam.learn.at < 4000 ? cam.learn : {descs:[]};
+      L.descs = L.descs.concat([f.desc]).slice(-3); L.id = near.id; L.at = Date.now(); cam.learn = L;
+      setStatus('Not recognized · closest: ' + DB.students[near.id].name + ' (' + near.d.toFixed(2) + ')', 'warn');
+      const lb = $('learnBtn'); lb.hidden = false; lb.lastChild.textContent = 'Not recognized? Add this face';
+    } else setStatus(anyFaces() ? 'Face not recognized. Ask the admin to register you.' : 'No faces registered yet. Ask the admin.', 'warn');
+    return;
+  }
+  if (!$('learnBtn').hidden) $('learnBtn').hidden = true;
   const s = DB.students[m.id];
   if (cam.cand && cam.cand.id === m.id) cam.cand.hits++; else cam.cand = {id:m.id, hits:1, open:false, blinked:false};
   if (C().blink) { const e = ear(f.pts); if (e > 0.25) cam.cand.open = true; if (cam.cand.open && e < 0.2) cam.cand.blinked = true; }
@@ -869,6 +886,19 @@ async function step() {
   if (C().auto) { cam.cand = null; await punchFor(m.id, false, f.desc); }
   else if (REMOTE) { setStatus(s.name, 'ok'); showConfirm(s.id, 'Punch ' + SLOTS[mode][0] + ' for ' + s.name); }
   else { const pk = pickSlot(s.days[keyOf(nowPH())]), nx = pk.slot; setStatus(s.name, 'ok'); if (nx) showConfirm(s.id, 'Punch ' + SLOTS[nx][0] + ' for ' + s.name); else setStatus(s.name + ' · ' + pk.err, 'warn'); }
+}
+function learnFace() {
+  const L = cam.learn; if (!isAdmin || !L || !L.descs.length) return;
+  const opts = students().map(s => '<option value="' + s.id + '"' + (s.id === L.id ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('');
+  openModal('<h2>Add this face?</h2><p class="lead">The camera is not sure who this is. Pick the right student and this camera\'s view of their face is added, so they are recognized from now on.</p><div class="field"><label for="lfSel">Student</label><select id="lfSel">' + opts + '</select></div><div class="row"><button class="btn btn-primary" id="lfYes" type="button">' + icon('i-check') + 'Add face</button><button class="btn btn-quiet" id="lfNo" type="button">Cancel</button></div>');
+  $('lfNo').onclick = closeModal;
+  $('lfYes').onclick = () => {
+    const s = DB.students[$('lfSel').value]; if (!s) return;
+    s.faces = (s.faces || []).concat(L.descs.map(d => d.map(x => Math.round(x * 1e5) / 1e5)));
+    if (s.faces.length > 12) s.faces.splice(5, s.faces.length - 12);
+    save(); closeModal(); cam.learn = null; $('learnBtn').hidden = true; cam.cand = null;
+    toast('Face added for ' + s.name + '. Look at the camera again.', 'ok'); setStatus('Face added. Look at the camera again.', 'ok');
+  };
 }
 function showConfirm(id, label) { const b = $('confirmBtn'); b.dataset.sid = id; b.innerHTML = icon('i-check') + '<span></span>'; b.lastChild.textContent = label; b.hidden = false; }
 
@@ -1253,6 +1283,7 @@ async function init() {
   renderModes();
   $('confirmBtn').onclick = () => { const id = $('confirmBtn').dataset.sid; $('confirmBtn').hidden = true; if (id) punchFor(id, false, cam.lastDesc); };
   $('manBtn').onclick = () => { const id = $('manSel').value; if (id) punchFor(id, true); };
+  $('learnBtn').onclick = learnFace;
   $('board').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b || !isAdmin) return; const p = b.dataset.rm.split('|'); removePunch(p[0], p[1], p[2]); });
 
   let newFiles = [], thumbUrls = [];

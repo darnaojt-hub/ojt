@@ -12,7 +12,7 @@ const DEFAULT_HASH = 'a8badc16b480c4e99f83ff4e18398785ce883f4f556725c0dd7d40730a
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const adminHash = (u, p) => sha('ojt-admin:' + String(u).trim().toLowerCase() + ':' + p);
 const ENV_HASH = process.env.ADMIN_PASSWORD ? adminHash(process.env.ADMIN_USER || 'BEBEBOYS', process.env.ADMIN_PASSWORD) : '';
-const CFG = { auto:true, thr:0.5, blink:false, gap:60, pause:5, photos:true, manual:false, required:540, daily:8, floor:'06:00', cap:'', lunch:60, autoOut:'14:00', autoGap:10, workDays:[1,2,3,4], wdv:3, oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:'' };
+const CFG = { auto:true, thr:0.55, blink:false, gap:60, pause:5, photos:true, manual:false, required:540, daily:8, floor:'06:00', cap:'', lunch:60, autoOut:'14:00', autoGap:10, workDays:[1,2,3,4], wdv:3, oh:'6:00 AM – 12:00 NN, 1:00 PM – 5:00 PM', supName:'', supTitle:'' };
 const FIELDS = ['in', 'lo', 'li', 'out'];
 const LABEL = { in:'Time in', lo:'Lunch out', li:'Lunch in', out:'Time out' };
 
@@ -120,7 +120,7 @@ function match(desc, db) {
     let m = Infinity; for (const f of s.faces) if (isDesc(f)) m = Math.min(m, dist(desc, f));
     if (!best || m < best.d) { if (best) second = Math.min(second, best.d); best = { id, d: m }; } else second = Math.min(second, m);
   }
-  if (!best || !isFinite(best.d) || best.d >= (+db.cfg.thr || 0.5)) return null;
+  if (!best || !isFinite(best.d) || best.d >= (+db.cfg.thr || 0.55)) return null;
   if (second - best.d < 0.04) return null;
   return best;
 }
@@ -218,6 +218,8 @@ async function api(req, res, u) {
     if (d.ts && Date.now() - d.ts < gap) { const last = FIELDS.slice().reverse().map(f => d[f]).find(Boolean); return send(res, 200, Object.assign({ ok: false, soft: true, name: s.name, err: 'Already punched at ' + (last ? f12(last) : '') + '. Wait a moment.', avatar: s.avatar || '', stats: kioskStats() }, hoursOf(s, db.cfg))); }
     const pk = pickSlot(d, b.mode, hm, db.cfg); if (!pk.slot) return send(res, 200, Object.assign({ ok: false, soft: !!pk.soft, name: s.name, err: pk.err, avatar: s.avatar || '', stats: kioskStats() }, hoursOf(s, db.cfg)));
     d[pk.slot] = hm; d.ts = Date.now(); if (d.note === undefined) d.note = ''; s.days[date] = d; STATE.rev++;
+    // learn: keep a few samples from the punching camera itself, so recognition gets surer every day
+    if (m.d > 0.3) { if (s.faces.length >= 12) s.faces.splice(Math.min(5, s.faces.length - 1), 1); s.faces.push(b.desc.map(x => Math.round(x * 1e5) / 1e5)); }
     if (b.photo && typeof b.photo === 'string' && b.photo.startsWith('data:image/') && b.photo.length < 400000 && db.cfg.photos) await store.putPhoto(m.id + '|' + date + '|' + pk.slot, b.photo).catch(e => console.error('Could not save the punch photo:', e.message));
     await persist();
     return send(res, 200, Object.assign({ ok: true, name: s.name, slot: pk.slot, label: LABEL[pk.slot], time: f12(hm), avatar: s.avatar || '', stats: kioskStats() }, hoursOf(s, db.cfg)));
@@ -302,6 +304,8 @@ async function main() {
   STATE = saved && saved.db ? saved : { rev: 1, adminHash: '', db: norm({}) };
   STATE.db = norm(STATE.db); STATE.rev = STATE.rev || 1;
   // Punching is locked to registered kiosk devices by default (v4.2). Older saves had it off, so switch it on once.
+  // 0.5 was too strict for faces registered from photos; the standard for this model is about 0.6 (v4.4)
+  if (STATE.thrV !== 2) { if (!(+STATE.db.cfg.thr) || +STATE.db.cfg.thr <= 0.5) STATE.db.cfg.thr = 0.55; STATE.thrV = 2; try { await persist(); } catch (e) {} }
   if (STATE.lockV !== 2) { STATE.lockDevices = true; STATE.lockV = 2; STATE.devices = Array.isArray(STATE.devices) ? STATE.devices : []; try { await persist(); } catch (e) { console.error('Could not save the device lock:', e.message); } }
   const now = Date.now(); STATE.sess = isObj(STATE.sess) ? STATE.sess : {};
   for (const h in STATE.sess) { if (now - STATE.sess[h] < MAX_AGE) sessions.set(h, { seen: now, created: STATE.sess[h] }); else delete STATE.sess[h]; }
